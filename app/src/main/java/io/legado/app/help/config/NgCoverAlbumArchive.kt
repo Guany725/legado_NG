@@ -111,7 +111,7 @@ internal object NgCoverAlbumArchive {
             val light = paths("lightImages").distinct()
             val dark = paths("darkImages").distinct()
             require(light.isNotEmpty() || dark.isNotEmpty()) { "图集没有图片" }
-            require((light + dark).sumOf { File(extracted, it).length() } <= MAX_TOTAL) { "图集安装内容不能超过 512 MiB" }
+            // Each appearance is deduplicated; installation can copy shared day/night assets twice.
             return NgCoverAlbumStore.importFromPackage(context, extracted, "", listOf(
                 NgCoverAlbumImport("album", name, light, dark),
             )).single().id

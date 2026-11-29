@@ -108,6 +108,21 @@ class NgCoverAlbumStoreTest {
         assertFalse(File(context.cacheDir, "outside").exists())
     }
 
+    @Test fun duplicateManifestReferencesDoNotMultiplyInstalledImages() {
+        val references = List(1000) { "\"assets/a.png\"" }.joinToString(",")
+        val manifest = """{"format":"reading-ng-cover-album","version":1,"name":"Shared","lightImages":[$references],"darkImages":[$references]}"""
+        val zip = File(context.cacheDir, "repeated.zip")
+        ZipOutputStream(zip.outputStream()).use {
+            it.putNextEntry(ZipEntry("manifest.json")); it.write(manifest.toByteArray()); it.closeEntry()
+            it.putNextEntry(ZipEntry("assets/a.png")); it.write(image.readBytes()); it.closeEntry()
+        }
+        val id = NgCoverAlbumArchive.importAlbum(context, Uri.fromFile(zip))
+        val album = NgCoverAlbumStore.current(context).albums.single()
+        assertEquals(1, album.lightImages.size)
+        assertEquals(1, album.darkImages.size)
+        assertEquals(2, File(context.filesDir, "ng_cover_albums/$id").listFiles()!!.size)
+    }
+
     @Test fun checksActualBytesRatherThanTrustingZipMetadata() {
         assertThrows(IllegalArgumentException::class.java) {
             NgCoverAlbumArchive.copyBounded(ByteArrayInputStream(ByteArray(100)), ByteArrayOutputStream(), 99)

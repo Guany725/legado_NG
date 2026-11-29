@@ -18,7 +18,7 @@ if (project.hasProperty('FORK_FOCUSED_TESTS')) {
         from('src/test/java') {
             include '**/NgCoverAlbumStoreTest.kt', '**/AppUpdateReleaseTest.kt',
                     '**/NgContentThemePackageTest.kt', '**/NgThemeDrawerPackageTest.kt',
-                    '**/NgThemeTestFixtures.kt'
+                    '**/NgThemeTestFixtures.kt', '**/ForkAlbumTestApplication.kt'
         }
         into(focusedDir)
     }
