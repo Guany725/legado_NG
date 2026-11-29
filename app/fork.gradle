@@ -22,8 +22,12 @@ if (project.hasProperty('FORK_FOCUSED_TESTS')) {
         }
         into(focusedDir)
     }
+    android.sourceSets.test.resources.srcDir('src/forkTest/resources')
     android.sourceSets.test.java.setSrcDirs([focusedDir])
     kotlin.sourceSets.getByName('test').kotlin.setSrcDirs([focusedDir])
+    tasks.withType(Test).configureEach {
+        testLogging { exceptionFormat 'full' }
+    }
     tasks.matching { it.name.contains('UnitTest') }.configureEach {
         dependsOn(prepareFocusedTests)
     }
