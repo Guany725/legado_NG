@@ -85,7 +85,7 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
         activity?.setTitle(R.string.album_manager_title)
         (view as ComposeView).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent { NgAppTheme { Content() } }
+            setContent { NgAppTheme { this@CoverAlbumManagerFragment.AlbumManagerContent() } }
         }
     }
 
@@ -119,7 +119,7 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
     }
 
     @Composable
-    private fun Content() {
+    private fun AlbumManagerContent() {
         val library by NgCoverAlbumStore.observe(requireContext()).collectAsState()
         val album = library.albums.find { it.id == selectedId }
         var editName by remember { mutableStateOf<String?>(null) }

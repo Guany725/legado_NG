@@ -7,7 +7,7 @@ android {
         if (project.hasProperty('FORK_VERSION_CODE')) versionCode project.property('FORK_VERSION_CODE').toString().toInteger()
     }
     buildTypes.configureEach {
-        manifestPlaceholders.put('app_name', '阅读 NG 图集')
+        manifestPlaceholders.put('app_name', '阅读NG')
     }
 }
 
@@ -18,7 +18,8 @@ if (project.hasProperty('FORK_FOCUSED_TESTS')) {
         from('src/test/java') {
             include '**/NgCoverAlbumStoreTest.kt', '**/AppUpdateReleaseTest.kt',
                     '**/NgContentThemePackageTest.kt', '**/NgThemeDrawerPackageTest.kt',
-                    '**/NgThemeTestFixtures.kt', '**/ForkAlbumTestApplication.kt'
+                    '**/NgThemeTestFixtures.kt', '**/ForkAlbumTestApplication.kt',
+                    '**/CoverAlbumManagerFragmentTest.kt'
         }
         into(focusedDir)
     }

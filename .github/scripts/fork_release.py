@@ -123,12 +123,12 @@ def publish():
     tag = state["fork_tag"]
     body = Path(os.environ["RUNNER_TEMP"]) / "fork-release-notes.md"
     body.write_text(
-        "阅读 NG 图集分支：独立图集管理、本地多选图片、日夜同步及独立图集 ZIP。\n\n"
+        "阅读NG：独立图集管理、本地多选图片、日夜同步及独立图集 ZIP。\n\n"
         f"上游：[{state['upstream_tag']}](https://github.com/{UPSTREAM}/releases/tag/{state['upstream_tag']})\n\n"
         f"上游提交：`{state['upstream_sha']}`\n\n"
         "包名独立，可与官方版并存。首次迁移请使用备份恢复。\n"
         "已通过自动测试和构建；本次上游合并未经过安卓真机验收。\n", encoding="utf-8")
-    command("gh", "release", "create", tag, "--target", candidate, "--title", "阅读 NG 图集 " + tag,
+    command("gh", "release", "create", tag, "--target", candidate, "--title", "阅读NG " + tag,
             "--notes-file", str(body), "--draft", *apks)
     command("gh", "release", "edit", tag, "--draft=false", "--latest")
 
