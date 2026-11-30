@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: fork-release
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   release:
@@ -75,8 +75,8 @@ jobs:
         run: |
           python3 .github/scripts/test_fork_release.py
           chmod +x gradlew
-          ./gradlew -PFORK_FOCUSED_TESTS :app:verifyNgDesignSystem :app:testAppDebugUnitTest --tests '*NgCoverAlbumStoreTest' --tests '*AppUpdateReleaseTest' --tests '*NgContentThemePackageTest' --tests '*NgThemeDrawerPackageTest' --tests '*CoverAlbumManagerFragmentTest' --stacktrace
-          ./gradlew :app:assembleAppRelease -PUPDATE_CHANNEL=official --stacktrace
+          ./gradlew '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' -PFORK_FOCUSED_TESTS :app:verifyNgDesignSystem :app:testAppDebugUnitTest --tests '*NgCoverAlbumStoreTest' --tests '*AppUpdateReleaseTest' --tests '*NgContentThemePackageTest' --tests '*NgThemeDrawerPackageTest' --tests '*CoverAlbumManagerFragmentTest' --stacktrace
+          ./gradlew '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' :app:assembleAppRelease -PUPDATE_CHANNEL=official --stacktrace
           mkdir -p apk
           mapfile -t files < <(find app/build/outputs/apk/app/release -name '*.apk')
           [ "${#files[@]}" -eq 1 ]
