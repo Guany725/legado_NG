@@ -15,6 +15,15 @@ import java.nio.charset.Charset
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, manifest = Config.NONE, sdk = [35])
 class TxtTocEditorTest {
+    @Test fun namesAreNumberedConsistentlyAndRestartInEachVolume() {
+        val entries = listOf(TxtTocEntry(0, "初始", true), TxtTocEntry(2, "初遇"), TxtTocEntry(4, "离开"),
+            TxtTocEntry(6, "归途", true), TxtTocEntry(8, "重逢"))
+        assertEquals(listOf("第一卷 初始", "第一章 初遇", "第二章 离开", "第二卷 归途", "第一章 重逢"),
+            TxtTocEditor.normalizeNames(entries).map { it.title })
+        assertEquals(listOf("十", "十一", "二十", "一百零一", "一千零一", "一千零一十", "一万", "一万零一"),
+            listOf(10, 11, 20, 101, 1001, 1010, 10000, 10001).map(TxtTocEditor::chineseNumber))
+    }
+
     @Test fun chapterOffsetsPreserveContentAcrossEncodingsAndLineEndings() {
         for (encoding in listOf("UTF-8", "GB18030", "UTF-16LE", "UTF-16BE")) {
             val charset = Charset.forName(encoding)
