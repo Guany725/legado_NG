@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="txt_toc_editor">整理 TXT 目录</string>
+    <string name="txt_toc_ai_hint">点击 AI 整理，将使用已配置的 AI 助理模型，发送候选标题及针对性查找结果，不发送整本正文。点条目可改名、预览或删除，保存后生效。</string>
+    <string name="txt_toc_ai_organize">AI 整理并补全</string>
+    <string name="txt_toc_stop">停止</string>
+    <string name="txt_toc_entry_count">%1$d 条</string>
+    <string name="txt_toc_search_hint">查找原文标题（最多显示 100 条）</string>
+    <string name="txt_toc_back_list">返回目录列表</string>
+    <string name="txt_toc_line_number">原文第 %1$d 行</string>
+    <string name="txt_toc_add">补入</string>
+    <string name="txt_toc_edit_entry">编辑目录条目</string>
+    <string name="txt_toc_title">标题</string>
+    <string name="txt_toc_discard">退出并放弃本次未保存的整理结果？</string>
+    <string name="txt_toc_exit">退出</string>
+</resources>

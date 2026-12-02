@@ -19,7 +19,7 @@ if (project.hasProperty('FORK_FOCUSED_TESTS')) {
             include '**/NgCoverAlbumStoreTest.kt', '**/AppUpdateReleaseTest.kt',
                     '**/NgContentThemePackageTest.kt', '**/NgThemeDrawerPackageTest.kt',
                     '**/NgThemeTestFixtures.kt', '**/ForkAlbumTestApplication.kt',
-                    '**/CoverAlbumManagerFragmentTest.kt'
+                    '**/CoverAlbumManagerFragmentTest.kt', '**/TxtTocEditorTest.kt'
         }
         into(focusedDir)
     }

@@ -37,6 +37,11 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
     var chapterOrderChanged = false
         private set
 
+    fun onEditedTocSaved(book: Book) {
+        chapterOrderChanged = true
+        bookData.value = book
+    }
+
     fun initBook(bookUrl: String) {
         this.bookUrl = bookUrl
         execute {
