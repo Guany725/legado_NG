@@ -143,10 +143,12 @@ object TxtTocEditor {
     }
 
     internal fun candidateRuleMatches(rule: Regex, rawLine: String): Boolean {
-        val title = rawLine.trim()
+        // Java regex \\s does not include full-width indentation by default.
+        val input = rawLine.map { if (it.isWhitespace()) ' ' else it }.joinToString("")
+        val title = input.trim()
         if (title.isBlank() || title.length > 160) return false
         // Preserve indentation and reject empty/partial matches inside a paragraph.
-        return rule.findAll("\n$rawLine\n").any { it.value.trim() == title }
+        return rule.findAll("\n$input\n").any { it.value.trim() == title }
     }
 
     internal fun isBroadRule(rule: Regex): Boolean {
