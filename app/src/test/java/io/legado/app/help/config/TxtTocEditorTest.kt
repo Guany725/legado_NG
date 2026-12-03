@@ -15,6 +15,32 @@ import java.nio.charset.Charset
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, manifest = Config.NONE, sdk = [35])
 class TxtTocEditorTest {
+    @Test fun candidateMatchingPreservesIndentationAndRejectsProseRules() {
+        val topLevel = Regex("^\\S.{1,20}$", RegexOption.MULTILINE)
+        assertFalse(TxtTocEditor.candidateRuleMatches(topLevel, "　　他点了点头。"))
+        assertTrue(TxtTocEditor.isBroadRule(topLevel))
+        val quoted = Regex("^[「『].+[」』]$", RegexOption.MULTILINE)
+        assertTrue(TxtTocEditor.isBroadRule(quoted))
+        val chapter = Regex("第[一二三0-9]+章.*$", RegexOption.MULTILINE)
+        assertFalse(TxtTocEditor.isBroadRule(chapter))
+        assertTrue(TxtTocEditor.candidateRuleMatches(chapter, "　　第一章 初遇"))
+        assertFalse(TxtTocEditor.candidateRuleMatches(chapter, "他说 第一章写得很好"))
+        assertFalse(TxtTocEditor.candidateRuleMatches(Regex("^\\s*$", RegexOption.MULTILINE), "普通正文"))
+    }
+
+    @Test fun selectionIdsAreValidatedAgainstOnlyTheCurrentBatch() {
+        val batch = listOf(TxtTocEntry(122, "第一章"), TxtTocEntry(399, "第二章"))
+        fun parse(text: String) = com.google.gson.JsonParser.parseString(text).asJsonObject
+        assertEquals(batch, TxtTocEditor.parseSelection(
+            parse("""{"keep":[{"id":"L123"},{"id":"L400"},{"id":"L123"}]}"""), batch))
+        assertThrows(IllegalStateException::class.java) {
+            TxtTocEditor.parseSelection(parse("""{"keep":[{"id":"L122"}]}"""), batch)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            TxtTocEditor.parseSelection(parse("""{"keep":[{"id":"L500"}]}"""), batch)
+        }
+    }
+
     @Test fun formattingPreservesSpecialTitlesGapsAndOriginalVolumeNumbering() {
         val originals = listOf("卷一 起始", "第001章 初遇", "第三章：离开", "卷二 归途", "第20章 重逢",
             "序言", "楔子", "番外一 婚后", "尾声", "后记", "附录", "没有编号的标题", "第０２１章：再见")
