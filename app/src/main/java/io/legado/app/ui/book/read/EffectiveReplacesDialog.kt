@@ -321,6 +321,14 @@ private fun EffectiveReplacesPanel(
     }
 }
 
+private fun String.rulePreview(): String {
+    val preview = take(160).replace("\r\n", "↵").replace('\n', '↵').replace('\r', '↵')
+        .replace('\t', '⇥').replace('　', '□')
+    val visible = if (preview.isBlank() || preview.startsWith(' ') || preview.endsWith(' '))
+        preview.replace(' ', '␣') else preview
+    return if (length > 160) "$visible…" else visible
+}
+
 @Composable
 private fun EffectiveReplaceRow(
     item: EffectiveReplaceItem,
@@ -347,15 +355,32 @@ private fun EffectiveReplaceRow(
             )
         }
         Column(Modifier.weight(1f)) {
-            Text(item.rule.name.ifBlank { item.rule.pattern }, color = Color(NgTheme.colors.onSurface),
-                fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val rule = item.rule
+            if (item.isChineseConverter) {
+                Text(rule.name, color = Color(NgTheme.colors.onSurface), fontSize = 15.sp)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(rule.pattern.rulePreview(), modifier = Modifier.weight(1f, fill = false),
+                        color = Color(NgTheme.colors.onSurface), fontSize = 15.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("→", modifier = Modifier.padding(horizontal = 6.dp),
+                        color = Color(NgTheme.colors.onSurfaceVariant), fontSize = 15.sp)
+                    Text(if (rule.replacement.isEmpty()) "〔删除〕" else rule.replacement.rulePreview(),
+                        modifier = Modifier.weight(1f, fill = false), color = Color(NgTheme.colors.primary),
+                        fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
             val label = when {
                 item.isChineseConverter -> "固定在替换前执行"
                 item.rule.scopeTitle && item.rule.scopeContent -> "标题和正文"
                 item.rule.scopeTitle -> "标题"
                 else -> "正文"
             }
-            Text(label, color = Color(NgTheme.colors.onSurfaceVariant), fontSize = 12.sp)
+            val name = rule.name.takeIf { !item.isChineseConverter && it.isNotBlank() && it != rule.pattern }
+            Text(if (name == null) label else "$label · $name",
+                color = Color(NgTheme.colors.onSurfaceVariant), fontSize = 12.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(
             modifier = Modifier
