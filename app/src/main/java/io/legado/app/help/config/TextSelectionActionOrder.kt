@@ -39,7 +39,7 @@ object TextSelectionActionOrder {
         val saved = keys.mapNotNull { key -> TextSelectionBuiltInAction.entries.find { it.key == key } }
         // No migration of previously saved orders: new actions simply append after
         // the saved ones and users can reorder them in settings.
-        return (saved + TextSelectionBuiltInAction.entries).distinct()
+        return (saved + TextSelectionBuiltInAction.entries).distinct().filterNot { it == TextSelectionBuiltInAction.AI_PURIFY }
     }
 
     fun saveOrder(actions: List<TextSelectionBuiltInAction>) {

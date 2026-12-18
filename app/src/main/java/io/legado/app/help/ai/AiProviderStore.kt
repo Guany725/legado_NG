@@ -38,11 +38,11 @@ object AiProviderStore {
     }
 
     fun enabledProviders(): List<AiProviderSetting> {
-        return providers().filter { it.enabled }
+        return emptyList()
     }
 
     fun provider(id: String): AiProviderSetting? {
-        return providers().firstOrNull { it.id == id }
+        return null
     }
 
     @Synchronized

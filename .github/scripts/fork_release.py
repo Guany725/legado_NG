@@ -123,7 +123,7 @@ def publish():
     tag = state["fork_tag"]
     body = Path(os.environ["RUNNER_TEMP"]) / "fork-release-notes.md"
     body.write_text(
-        "阅读NG：独立图集管理、本地多选图片、日夜同步及独立图集 ZIP。\n\n"
+        "阅读NG 精简版，保留封面图集与原生 TXT 目录规则，关闭 AI、宠物和目录整理功能。\n\n"
         f"上游：[{state['upstream_tag']}](https://github.com/{UPSTREAM}/releases/tag/{state['upstream_tag']})\n\n"
         f"上游提交：`{state['upstream_sha']}`\n\n"
         "包名独立，可与官方版并存。首次迁移请使用备份恢复。\n"

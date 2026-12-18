@@ -448,19 +448,6 @@ private fun ColumnScope.ModeMainContent(
                     }
                 }
             }
-            item {
-                ListeningActionRow(
-                    title = "分镜结果",
-                    summary = "查看当前书的分镜缓存与片段路由",
-                    leadingIcon = Icons.Rounded.Movie,
-                    enabled = state.multiRole,
-                    onClick = onStoryboard,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(NgTheme.colors.surface).copy(alpha = 0.82f)),
-                )
-            }
         }
     }
 }

@@ -1,6 +1,5 @@
 package io.legado.app.ui.resource
 
-import io.legado.app.ui.pet.PetManagerActivity
 import io.legado.app.help.resource.PetManagementActions
 
 import android.content.Intent
@@ -80,9 +79,7 @@ class ResourceCenterActivity : BaseActivity<ComposeActivityBinding>() {
                         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/${ResourceProtocol.REPOSITORY}"))) }
                             .onFailure { toastOnUi("无法打开仓库，请检查浏览器") }
                     },
-                    onOpenPetManager = { id ->
-                        startActivity<PetManagerActivity> { putExtra(PetManagerActivity.PLUGIN_ID, id) }
-                    },
+                    onOpenPetManager = {},
                     onUninstallPet = { id ->
                         lifecycleScope.launch {
                             try {
@@ -155,9 +152,7 @@ class ResourceCenterActivity : BaseActivity<ComposeActivityBinding>() {
 
     private fun useResource(entry: ResourceEntry) {
         when (entry.category.type) {
-            "pet" -> startActivity<PetManagerActivity> {
-                putExtra(PetManagerActivity.PLUGIN_ID, entry.item.payload.pluginId)
-            }
+            "pet" -> Unit
             "theme" -> startActivity<ConfigActivity> { putExtra("configTag", ConfigTag.THEME_MANAGER) }
             LISTENING_EFFECT_RESOURCE_TYPE -> openListeningEffect(entry)
             HOME_WIDGET_SKIN_TYPE -> lifecycleScope.launch {

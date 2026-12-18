@@ -73,12 +73,6 @@ private val primaryItems = listOf(
         R.drawable.ic_resource_center,
     ),
     MyMenuItem(
-        MyMenuAction.AI,
-        R.string.ai_setting,
-        R.string.ai_setting_summary,
-        R.drawable.ic_ai_setting,
-    ),
-    MyMenuItem(
         MyMenuAction.READ_ALOUD,
         R.string.read_aloud_settings,
         R.string.read_aloud_settings_summary,

@@ -104,7 +104,6 @@ internal object ResourceRepository {
     private val fontPreviewCacheDir get() = File(appCtx.cacheDir, "resource-previews").apply { mkdirs() }
 
     init {
-        scope.launch { PetPluginStore.revision.collect { reconcile() } }
         scope.launch { HomeWidgetSkinStore.revision.collect { reconcile() } }
         scope.launch { NgListeningEffectLibraryStore.observe(appCtx).drop(1).collect { reconcile() } }
     }
@@ -218,20 +217,7 @@ internal object ResourceRepository {
 
     /** Installed receipts are local data; this projection never opens a catalog session. */
     private fun localPetRecordsLocked(records: List<ResourceInstallation>): List<PetLocalRecord> =
-        PetLocalManager.records().map { pet ->
-            val receipt = PetResourcePolicy.matchingReceipt(pet, records) ?: return@map pet
-            val entry = receipt.entry
-            val origin = if (ResourceProtocol.validCommit(entry.sourceCommit) &&
-                ResourceProtocol.validCommit(entry.catalogCommit)) PetInstallOrigin(
-                channel = "resource", resourceId = entry.item.id, repository = receipt.repository,
-                sourceCommit = entry.sourceCommit, catalogCommit = entry.catalogCommit, sha256 = pet.sha256,
-            ) else null
-            pet.copy(info = pet.info ?: PetPackageInfo(
-                versionName = entry.item.versionName,
-                author = entry.item.author.takeIf { it.isNotBlank() },
-                description = entry.item.description.takeIf { it.isNotBlank() }, license = entry.item.license,
-            ), origin = pet.origin ?: origin)
-        }
+        emptyList()
 
     suspend fun localPetRecords(): List<PetLocalRecord> = withContext(Dispatchers.IO) {
         installMutex.withLock {

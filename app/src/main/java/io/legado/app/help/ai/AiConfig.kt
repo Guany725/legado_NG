@@ -39,7 +39,7 @@ object AiConfig {
     val CONTEXT_COMPACTION_THRESHOLD_OPTIONS = listOf(0) + (50..95 step 5)
 
     var internalMcpEnabled: Boolean
-        get() = appCtx.getPrefBoolean(PreferKey.aiInternalMcp, false)
+        get() = false
         set(value) {
             appCtx.putPrefBoolean(PreferKey.aiInternalMcp, value)
         }
@@ -61,13 +61,13 @@ object AiConfig {
         }
 
     var memoryEnabled: Boolean
-        get() = appCtx.getPrefBoolean(PreferKey.aiMemory, false)
+        get() = false
         set(value) {
             appCtx.putPrefBoolean(PreferKey.aiMemory, value)
         }
 
     var chatFabEnabled: Boolean
-        get() = appCtx.getPrefBoolean(PreferKey.aiChatFab, false)
+        get() = false
         set(value) {
             appCtx.putPrefBoolean(PreferKey.aiChatFab, value)
         }
@@ -90,13 +90,13 @@ object AiConfig {
         }
 
     var purifyProviderId: String
-        get() = appCtx.getPrefString(PreferKey.aiPurifyProviderId).orEmpty()
+        get() = ""
         set(value) {
             appCtx.putPrefString(PreferKey.aiPurifyProviderId, value.trim())
         }
 
     var purifyModelId: String
-        get() = appCtx.getPrefString(PreferKey.aiPurifyModelId).orEmpty()
+        get() = ""
         set(value) {
             appCtx.putPrefString(PreferKey.aiPurifyModelId, value.trim())
         }
@@ -108,10 +108,10 @@ object AiConfig {
         }
 
     internal val characterCardProviderId: String
-        get() = appCtx.getPrefString(PreferKey.aiCharacterCardProviderId).orEmpty()
+        get() = ""
 
     internal val characterCardModelId: String
-        get() = appCtx.getPrefString(PreferKey.aiCharacterCardModelId).orEmpty()
+        get() = ""
 
     internal var characterCardReasoningLevel: AiReasoningLevel
         get() = AiReasoningLevel.from(appCtx.getPrefString(PreferKey.aiCharacterCardReasoningLevel))
@@ -157,13 +157,13 @@ object AiConfig {
     }
 
     var readAloudStoryboardProviderId: String
-        get() = appCtx.getPrefString(PreferKey.aiReadAloudStoryboardProviderId).orEmpty()
+        get() = ""
         set(value) {
             appCtx.putPrefString(PreferKey.aiReadAloudStoryboardProviderId, value.trim())
         }
 
     var readAloudStoryboardModelId: String
-        get() = appCtx.getPrefString(PreferKey.aiReadAloudStoryboardModelId).orEmpty()
+        get() = ""
         set(value) {
             appCtx.putPrefString(PreferKey.aiReadAloudStoryboardModelId, value.trim())
         }
@@ -195,10 +195,10 @@ object AiConfig {
         }
 
     val assistantProviderId: String
-        get() = appCtx.getPrefString(PreferKey.aiAssistantProviderId).orEmpty()
+        get() = ""
 
     val assistantModelId: String
-        get() = appCtx.getPrefString(PreferKey.aiAssistantModelId).orEmpty()
+        get() = ""
 
     internal val hasAssistantModelSelection: Boolean
         get() = assistantProviderId.isNotBlank() && assistantModelId.isNotBlank()
@@ -257,7 +257,7 @@ object AiConfig {
             ?.coerceIn(0f, 2f)
 
     var purifyAutoApply: Boolean
-        get() = appCtx.getPrefBoolean(PreferKey.aiPurifyAutoApply, false)
+        get() = false
         set(value) {
             appCtx.putPrefBoolean(PreferKey.aiPurifyAutoApply, value)
         }
@@ -281,7 +281,7 @@ object AiConfig {
         }
 
     var purifyChapterAutoApply: Boolean
-        get() = appCtx.getPrefBoolean(PreferKey.aiPurifyChapterAutoApply, false)
+        get() = false
         set(value) {
             appCtx.putPrefBoolean(PreferKey.aiPurifyChapterAutoApply, value)
         }

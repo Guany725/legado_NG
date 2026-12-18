@@ -291,13 +291,6 @@ internal fun ReadContentSettingsScreen(
                         Icon(painterResource(R.drawable.ic_arrow_right), null, Modifier.size(20.dp),
                             Color(NgTheme.colors.onSurfaceVariant))
                     }
-                    NgFormGroupDivider()
-                    Box(Modifier.padding(horizontal = 14.dp)) {
-                        ActionSettingRow(
-                            title = stringResource(R.string.ai_purify_settings),
-                            onClick = onAiPurifySettings,
-                        )
-                    }
                 }
             }
         }

@@ -36,7 +36,7 @@ internal object ReadFloatingToolSettings {
     fun order(): List<ReadFloatingTool> {
         val saved = appCtx.getPrefString(PreferKey.readFloatingToolOrder).orEmpty().split(',')
             .mapNotNull { key -> ReadFloatingTool.entries.find { it.key == key } }
-        return (saved + ReadFloatingTool.entries).distinct()
+        return (saved + ReadFloatingTool.entries).distinct().filterNot { it == ReadFloatingTool.AI }
     }
 
     fun disabledKeys(): Set<String> {

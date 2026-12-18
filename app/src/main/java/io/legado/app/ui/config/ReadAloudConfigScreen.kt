@@ -58,12 +58,6 @@ internal fun ReadAloudConfigScreen(
                 onClick = onOpenTtsEngine
             )
             ReadAloudConfigEntry(
-                title = stringResource(R.string.multi_role_tts_engine),
-                summary = state.multiRoleEngineSummary,
-                icon = painterResource(R.drawable.ic_groups),
-                onClick = onOpenMultiRoleEngine
-            )
-            ReadAloudConfigEntry(
                 title = stringResource(R.string.default_tts_voice),
                 summary = stringResource(R.string.default_tts_voice_summary),
                 icon = painterResource(R.drawable.ic_tts_tab_voice),

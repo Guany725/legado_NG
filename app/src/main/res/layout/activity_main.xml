@@ -50,32 +50,4 @@
 
     </FrameLayout>
 
-    <io.legado.app.ui.main.AiChatButtonView
-        android:id="@+id/fab_ai_chat"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
-        android:layout_gravity="end|bottom"
-        android:layout_marginEnd="20dp"
-        android:layout_marginBottom="84dp"
-        android:contentDescription="@string/ai_chat"
-        android:visibility="gone" />
-
-    <io.legado.app.ui.main.chatentry.AiChatPetView
-        android:id="@+id/ai_chat_pet"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
-
-    <androidx.compose.ui.platform.ComposeView
-        android:id="@+id/ai_chat_pet_menu"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:visibility="gone" />
-
-    <androidx.compose.ui.platform.ComposeView
-        android:id="@+id/ai_chat_pet_task_window"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:visibility="gone" />
-
 </FrameLayout>

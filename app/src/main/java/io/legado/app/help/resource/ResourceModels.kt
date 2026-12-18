@@ -295,7 +295,7 @@ internal object ResourceProtocol {
     )
     private val catalogPreviewTypes = setOf("font", "pet", "read_preset", LISTENING_EFFECT_RESOURCE_TYPE)
 
-    fun isBrowsableType(type: String) = type !in setOf("font", "background")
+    fun isBrowsableType(type: String) = type !in setOf("font", "background", "pet")
 
     fun supportsCatalogPreview(type: String) = type in catalogPreviewTypes
 

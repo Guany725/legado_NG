@@ -1239,12 +1239,6 @@ private fun PlayerControlDock(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayerDockSideAction(
-                iconRes = R.drawable.ic_read_aloud_mode_settings,
-                label = "模式",
-                onClick = { onAction(ReadAloudPlayerAction.Mode) },
-                modifier = Modifier.weight(1.18f),
-            )
             PlayerDockIconAction(
                 iconRes = R.drawable.ic_skip_previous,
                 contentDescription = "上一章",

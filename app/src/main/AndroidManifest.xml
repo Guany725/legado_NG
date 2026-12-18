@@ -197,9 +197,6 @@
         <activity
             android:name=".ui.book.character.BookCharacterTtsActivity"
             android:launchMode="singleTop" />
-        <activity
-            android:name=".ui.book.character.BookStoryboardActivity"
-            android:launchMode="singleTop" />
         <!-- 音频播放界面 -->
         <activity
             android:name="io.legado.app.ui.book.audio.AudioPlayActivity"
@@ -248,9 +245,6 @@
         <activity
             android:name=".ui.config.ConfigActivity"
             android:launchMode="standard" />
-        <activity
-            android:name=".ui.config.AiChatActivity"
-            android:windowSoftInputMode="adjustResize|stateHidden" />
         <!-- 搜索界面 -->
         <activity
             android:name=".ui.book.search.SearchActivity"
@@ -356,11 +350,6 @@
             android:configChanges="orientation|screenSize"
             android:hardwareAccelerated="true" />
         <!-- 阅读记录 -->
-        <activity
-            android:name=".ui.pet.PetManagerActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize"
-            android:hardwareAccelerated="true" />
         <activity
             android:name=".ui.resource.ResourceCenterActivity"
             android:exported="false"

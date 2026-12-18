@@ -72,13 +72,7 @@ class ConfigActivity : VMBaseActivity<ActivityConfigBinding, ConfigViewModel>() 
             ConfigTag.ADVANCED_CONFIG -> replaceFragment<AdvancedConfigFragment>(configTag)
             ConfigTag.RULE_CONFIG -> replaceFragment<RuleConfigMenuFragment>(configTag)
             ConfigTag.SERVICE_CONFIG -> replaceFragment<ServiceConfigFragment>(configTag)
-            ConfigTag.AI_CONFIG -> {
-                when (intent.getStringExtra(AiConfigFragment.EXTRA_INITIAL_PAGE)) {
-                    AiConfigFragment.PAGE_SEARCH_SERVICES -> replaceFragment<AiSearchServiceFragment>(configTag)
-                    null -> replaceFragment<AiConfigMenuFragment>(configTag)
-                    else -> replaceFragment<AiConfigFragment>(configTag)
-                }
-            }
+            ConfigTag.AI_CONFIG -> finish()
             ConfigTag.READ_ALOUD_CONFIG -> replaceFragment<ReadAloudConfigFragment>(configTag)
             ConfigTag.TTS_ENGINE_CONFIG -> replaceFragment<TtsEngineConfigFragment>(configTag)
             ConfigTag.DEFAULT_TTS_VOICE_CONFIG -> replaceFragment<DefaultTtsVoiceConfigFragment>(configTag)

@@ -638,7 +638,7 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
     val speechRatePlay: Int get() = if (ttsFlowSys) defaultSpeechRate else ttsSpeechRate
 
     var readAloudScenarioMode: Int
-        get() = appCtx.getPrefInt(PreferKey.readAloudScenarioMode, 0)
+        get() = 0
         set(value) {
             appCtx.putPrefInt(PreferKey.readAloudScenarioMode, value.coerceIn(0, 1))
         }

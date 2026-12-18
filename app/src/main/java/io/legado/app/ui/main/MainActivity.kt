@@ -25,7 +25,6 @@ import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.FragmentStatePagerAdapter
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.viewpager.widget.ViewPager
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import io.legado.app.BuildConfig
@@ -37,11 +36,7 @@ import io.legado.app.constant.PreferKey
 import io.legado.app.data.appDb
 import io.legado.app.databinding.ActivityMainBinding
 import io.legado.app.help.AppWebDav
-import io.legado.app.help.ai.AiConfig
-import io.legado.app.help.pet.PetPluginStore
-import io.legado.app.help.resource.PetManagementActions
 import kotlinx.coroutines.Job
-import io.legado.app.help.ai.AiChatEntryStyle
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.BookshelfGestureConfig
@@ -62,15 +57,9 @@ import io.legado.app.ui.association.ImportReplaceRuleDialog
 import io.legado.app.ui.association.ImportRssSourceDialog
 import io.legado.app.ui.book.read.ReadBookActivity
 import io.legado.app.ui.book.read.aloud.ReadAloudMiniPlayer
-import io.legado.app.ui.config.AiChatActivity
-import io.legado.app.ui.config.aiChatSessions
-import io.legado.app.ui.config.petWorkActivity
-import io.legado.app.ui.config.showAiChatTaskPicker
 import io.legado.app.ui.design.components.view.NgFloatingTabItem
 import io.legado.app.ui.design.components.view.NgFloatingTabBarVariant
 import io.legado.app.ui.main.bookshelf.BaseBookshelfFragment
-import io.legado.app.ui.main.chatentry.AiChatPetTaskWindow
-import io.legado.app.ui.main.chatentry.ChatPetViewModel
 import io.legado.app.ui.main.bookshelf.style1.BookshelfFragment1
 import io.legado.app.ui.main.explore.ExploreFragment
 import io.legado.app.ui.main.home.HomeFragment
@@ -111,18 +100,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     override val binding by viewBinding(ActivityMainBinding::inflate)
     override val viewModel by viewModels<MainViewModel>()
-    private var petLoadJob: Job? = null
-    private val chatPetViewModel by viewModels<ChatPetViewModel>()
-    private val petTaskWindow by lazy {
-        AiChatPetTaskWindow(
-            toolbar = binding.aiChatPetMenu,
-            messages = binding.aiChatPetTaskWindow,
-            backdrop = binding.viewPagerMain,
-            onMenuChanged = binding.aiChatPet::setMenuOpen,
-            onOpenTask = { openAiChat(sessionId = it) },
-            onOpenAssistant = { openAiChat() },
-        )
-    }
     private val idHome = MainPageIds.HOME
     private val idBookshelf = MainPageIds.BOOKSHELF
     private val idBookshelf1 = 11
@@ -168,38 +145,11 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     private var bottomNavigationIconTintCaptured = false
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
-        chatPetViewModel.restorePlacements(savedInstanceState?.getBundle("chatPetPlacements"))
         upBottomMenu()
         initView()
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                aiChatSessions.tasks.collect { tasks ->
-                    petTaskWindow.showTasks(tasks)
-                    binding.aiChatPet.showWorkActivity(tasks.petWorkActivity())
-                }
-            }
-        }
-        lifecycleScope.launch {
-            PetPluginStore.revision.collect {
-                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) refreshAiChatFab()
-            }
-        }
-        lifecycleScope.launch {
-            PetManagementActions.forgottenStates.collect { removed ->
-                removed.forEach { (id, token) -> chatPetViewModel.forget(id, token) }
-                if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                    refreshAiChatFab()
-                } else if (!AiConfig.chatEntryStyle.isPet) {
-                    petLoadJob?.cancel()
-                    binding.aiChatPet.bindPet(null)
-                    binding.aiChatPet.setHostActive(false)
-                }
-            }
-        }
         upHomePage()
         if (!openHomeWidgets(intent)) openLastReadBookAfterStartup(savedInstanceState)
         onBackPressedDispatcher.addCallback(this) {
-            if (petTaskWindow.dismiss()) return@addCallback
             if (realPositions.getOrNull(pagePosition) == idHome &&
                 (fragmentMap[idHome] as? HomeFragment)?.back() == true
             ) return@addCallback
@@ -289,7 +239,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     override fun onResume() {
         super.onResume()
         updateBottomNavigationStyle()
-        refreshAiChatFab()
     }
 
     override fun onPause() {
@@ -297,16 +246,10 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         shelfSwipeEligible = false
         shelfSwipeCancelled = true
         recycleShelfSwipeVelocityTracker()
-        petLoadJob?.cancel()
-        binding.aiChatPet.setHostActive(false)
-        petTaskWindow.dismiss()
         super.onPause()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN && petTaskWindow.isOpen && !isTouchInsideChatEntry(ev)) {
-            petTaskWindow.dismiss()
-        }
         val shelfHandled = handleBookshelfSwipe(ev)
         return if (shelfHandled) true else super.dispatchTouchEvent(ev)
     }
@@ -326,8 +269,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
                 shelfSwipeEligible = isBookshelfPage && shelfSwipeMode != BookshelfSwipeMode.MAIN_PAGES &&
                     content?.getGlobalVisibleRect(bounds) == true && bounds.contains(event.rawX.toInt(), event.rawY.toInt()) &&
                     !isTouchInsideBookshelfFloatingDock(event) &&
-                    !isTouchInsideView(event, binding.floatingBottomNavigation) &&
-                    !isTouchInsideChatEntry(event)
+                    !isTouchInsideView(event, binding.floatingBottomNavigation)
                 val isGroupGesture = shelfSwipeEligible && shelfSwipeMode == BookshelfSwipeMode.GROUPS_FIRST
                 shelfSwipeAction = 0
                 if (isGroupGesture) {
@@ -436,11 +378,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
             bounds.contains(event.rawX.toInt(), event.rawY.toInt())
     }
 
-    private fun isTouchInsideChatEntry(event: MotionEvent): Boolean =
-        isTouchInsideView(event, binding.aiChatPetMenu) || isTouchInsideView(event, binding.aiChatPetTaskWindow) ||
-            isTouchInsideView(event, binding.fabAiChat) ||
-            binding.aiChatPet.isTouchOnPet(event.rawX, event.rawY)
-
     private fun cancelShelfTouchTarget(event: MotionEvent) {
         MotionEvent.obtain(event).also { cancel ->
             cancel.action = MotionEvent.ACTION_CANCEL
@@ -537,28 +474,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         }
         updateFloatingBottomMenu()
         updateBottomNavigationStyle()
-        fabAiChat.setOnClickListener {
-            val tasks = aiChatSessions.tasks.value
-            if (tasks.size > 1) {
-                showAiChatTaskPicker(
-                    tasks,
-                    onOpenTask = { openAiChat(sessionId = it) },
-                    onNewChat = { openAiChat(startNew = true) },
-                )
-            } else {
-                openAiChat(sessionId = tasks.singleOrNull()?.sessionId)
-            }
-        }
-        aiChatPet.onAnchorChanged = petTaskWindow::moveTo
-        aiChatPet.takeCompletion = aiChatSessions::takePetCompletion
-        aiChatPet.onDragStarted = { petTaskWindow.dismiss() }
-        aiChatPet.setOnClickListener { petTaskWindow.toggle() }
-        aiChatPet.onAssetLoadFailed = {
-            aiChatPet.setHostActive(false)
-            aiChatPet.visibility = View.GONE
-            fabAiChat.visibility = View.VISIBLE
-            toastOnUi(R.string.ai_chat_entry_load_failed)
-        }
     }
 
     private fun bindFloatingBottomBackdropToCurrentPage() = binding.run {
@@ -572,40 +487,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         floatingBottomNavigation.setLiquidBackdropSource(pageView ?: backgroundSource)
     }
 
-    private fun openAiChat(sessionId: String? = null, startNew: Boolean = false) {
-        binding.aiChatPet.setHostActive(false)
-        petTaskWindow.dismiss()
-        binding.aiChatPet.visibility = View.GONE
-        startActivity<AiChatActivity> {
-            if (sessionId != null) putExtra(AiChatActivity.EXTRA_TASK_SESSION_ID, sessionId)
-            if (startNew) putExtra(AiChatActivity.EXTRA_START_NEW_CHAT, true)
-        }
-    }
-
-    private fun refreshAiChatFab() = binding.run {
-        val style = AiConfig.chatEntryStyle
-        fabAiChat.updateAccentColor(accentColor)
-        petLoadJob?.cancel()
-        if (!style.isPet) {
-            chatPetViewModel.bindingFor(null)
-            aiChatPet.bindPet(null)
-            aiChatPet.setHostActive(false)
-            aiChatPet.visibility = View.GONE
-            fabAiChat.visibility = if (style == AiChatEntryStyle.BUTTON) View.VISIBLE else View.GONE
-            return@run
-        }
-        petLoadJob = lifecycleScope.launch {
-            val plugin = withContext(IO) { PetPluginStore.load(style.id) }
-            if (AiConfig.chatEntryStyle != style) return@launch
-            val pet = chatPetViewModel.bindingFor(plugin)
-            // Plugin callbacks may synchronously report a failure and reveal the fallback button.
-            fabAiChat.visibility = if (pet == null) View.VISIBLE else View.GONE
-            aiChatPet.bindPet(pet)
-            val ready = pet != null && !pet.failed
-            aiChatPet.visibility = if (ready) View.VISIBLE else View.GONE
-            aiChatPet.setHostActive(ready)
-        }
-    }
 
     /**
      * 用户隐私与协议
@@ -697,7 +578,6 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBundle("chatPetPlacements", chatPetViewModel.savePlacements())
         super.onSaveInstanceState(outState)
         if (AppConfig.autoRefreshBook) {
             outState.putBoolean("isAutoRefreshedBook", true)

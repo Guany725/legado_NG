@@ -82,7 +82,7 @@ internal fun ResourceCenterScreen(
     val preferences = remember { context.getSharedPreferences("resource-center-ui", 0) }
     var grid by rememberSaveable { mutableStateOf(preferences.getBoolean("grid", false)) }
     var page by rememberSaveable { mutableStateOf(ResourceCollectionPage.LIBRARY) }
-    var purpose by rememberSaveable { mutableStateOf(ResourcePurpose.entries.firstOrNull { it.name == initialPurpose }) }
+    var purpose by rememberSaveable { mutableStateOf(ResourcePurpose.entries.firstOrNull { it != ResourcePurpose.PETS && it.name == initialPurpose }) }
     var resourceType by rememberSaveable { mutableStateOf(initialType.orEmpty()) }
     var query by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf(false) }
@@ -182,26 +182,13 @@ internal fun ResourceCenterScreen(
         } else if (purpose == ResourcePurpose.LISTENING &&
             options.none { it.key == LISTENING_EFFECT_RESOURCE_TYPE }) {
             options + ResourceTypeOption(LISTENING_EFFECT_RESOURCE_TYPE, "听书动效")
-        } else if (page == ResourceCollectionPage.DOWNLOADED && state.petInstallations.isNotEmpty() &&
-            (purpose == null || purpose == ResourcePurpose.PETS) && options.none { it.key == "pet" }) {
-            options + ResourceTypeOption("pet", "宠物插件")
         } else options
     }
     val selectedType = resourceType.takeIf { type -> typeOptions.any { it.key == type } }.orEmpty()
     val filtered = remember(entries, purpose, selectedType, query) {
         filterResourceEntries(entries, purpose, selectedType, query)
     }
-    val localPets = remember(page, purpose, selectedType, query, state.petInstallations) {
-        if (page != ResourceCollectionPage.DOWNLOADED ||
-            (purpose != null && purpose != ResourcePurpose.PETS) ||
-            (selectedType.isNotEmpty() && selectedType != "pet")) emptyList() else {
-            val term = query.trim()
-            state.petInstallations.values.filter { pet ->
-                term.isEmpty() || listOfNotNull(pet.manifest?.name, pet.id, pet.info?.author, pet.info?.description)
-                    .any { it.contains(term, ignoreCase = true) }
-            }.sortedWith(compareBy({ it.manifest?.name ?: it.id }, { it.id }))
-        }
-    }
+    val localPets = emptyList<io.legado.app.help.pet.PetLocalRecord>()
     val visibleCount = filtered.size + localPets.size
     val selectedTypes = resourcePriorityTypes(purpose, selectedType)
     val scopedCategories = remember(visibleCatalog, selectedTypes, page, updateTypes) {
@@ -262,7 +249,7 @@ internal fun ResourceCenterScreen(
         }
     }
     val filterItems = remember {
-        listOf(NgFilterChipItem("", "全部")) + ResourcePurpose.entries.map {
+        listOf(NgFilterChipItem("", "全部")) + ResourcePurpose.entries.filterNot { it == ResourcePurpose.PETS }.map {
             NgFilterChipItem(it.name, it.title)
         }
     }

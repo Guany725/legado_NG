@@ -76,7 +76,6 @@ class TocActivity : VMBaseActivity<ComposeActivityBinding, TocViewModel>(
             loadWordCount = AppConfig.tocCountWords,
         ),
     )
-    private var editingTxtToc by mutableStateOf(false)
     private var fullChapterList: List<BookChapter> = emptyList()
     private var chapterJob: Job? = null
     private var displayTitleJob: Job? = null
@@ -96,12 +95,6 @@ class TocActivity : VMBaseActivity<ComposeActivityBinding, TocViewModel>(
         binding.composeView.setContent {
             NgAppTheme {
                 TocScreen(state = uiState.copy(reversing = viewModel.isReversing), onEvent = ::handleUiEvent)
-                if (editingTxtToc) uiState.book?.let { book ->
-                    TxtTocEditorDialog(book.copy(), onDismiss = { editingTxtToc = false }, onSaved = {
-                        editingTxtToc = false
-                        viewModel.onEditedTocSaved(it)
-                    })
-                }
             }
         }
     }
@@ -276,7 +269,6 @@ class TocActivity : VMBaseActivity<ComposeActivityBinding, TocViewModel>(
 
     private fun handleMenuAction(action: TocMenuAction) {
         when (action) {
-            TocMenuAction.EditTxtToc -> editingTxtToc = true
             TocMenuAction.TocRegex -> showDialogFragment(
                 TxtTocRuleDialog(viewModel.bookData.value?.tocUrl?.takeUnless {
                     it.startsWith(io.legado.app.model.localBook.TxtTocEditor.PREFIX)
