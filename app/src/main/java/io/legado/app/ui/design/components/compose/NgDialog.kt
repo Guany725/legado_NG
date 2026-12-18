@@ -1,6 +1,12 @@
 package io.legado.app.ui.design.components.compose
 
+import android.os.Build
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import io.legado.app.help.config.NgVisualSystem
+import io.legado.app.ui.design.theme.findNgWindowVisualSystemOwner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -81,17 +87,51 @@ private fun NgDialogTheme(content: @Composable () -> Unit) {
     }
 }
 
-/** 常规弹窗的实色外壳，供自行组织标题栏和底栏的管理弹窗复用。 */
+/** Dialog windows have their own root. Sample the reader's page instead of the parent dialog. */
+@Composable
+private fun NgDialogShell(
+    modifier: Modifier,
+    color: Color,
+    radius: Dp,
+    content: @Composable () -> Unit,
+) {
+    val owner = LocalContext.current.findNgWindowVisualSystemOwner()
+    val source = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        !NgTheme.snapshot.isEInk && owner?.windowVisualSystem == NgVisualSystem.LIQUID_GLASS
+    ) owner.windowLiquidGlassBackdropSource else null
+    val shape = RoundedCornerShape(radius)
+    if (source == null) {
+        Surface(
+            modifier = modifier,
+            color = color,
+            shape = shape,
+            shadowElevation = NgTheme.effects.overlayElevationDp.dp,
+            content = content,
+        )
+    } else {
+        NgVisualSurface(
+            modifier = modifier,
+            role = NgMaterialRole.OVERLAY,
+            cornerRadius = radius,
+            shape = shape,
+            style = NgGlassDefaults.floatingStyle(),
+            liquidBackdrop = null,
+            viewBackdropSource = source,
+        ) {
+            Box { content() }
+        }
+    }
+}
+
 @Composable
 fun NgDialogSurface(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) = NgDialogTheme {
-    Surface(
+    NgDialogShell(
         modifier = modifier.fillMaxWidth(),
         color = ngDialogSurfaceColor(),
-        shape = RoundedCornerShape(NgTheme.shapes.extraLargeDp.dp),
-        shadowElevation = NgTheme.effects.overlayElevationDp.dp,
+        radius = NgTheme.shapes.extraLargeDp.dp,
         content = content,
     )
 }
@@ -116,11 +156,10 @@ fun NgDialog(
         NgDialogVariant.FORM_EDITOR -> NgTheme.shapes.dialogDp
         else -> NgTheme.shapes.extraLargeDp
     }
-    Surface(
+    NgDialogShell(
         modifier = modifier.fillMaxWidth(),
         color = ngDialogSurfaceColor(),
-        shape = RoundedCornerShape(cornerRadius.dp),
-        shadowElevation = NgTheme.effects.overlayElevationDp.dp,
+        radius = cornerRadius.dp,
     ) {
         Column(
             modifier = Modifier.padding(
@@ -219,11 +258,10 @@ fun NgCompactEditorDialog(
     titleAction: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) = NgDialogTheme {
-    Surface(
+    NgDialogShell(
         modifier = modifier.fillMaxWidth(),
         color = colorResource(R.color.ng_surface_card),
-        shape = RoundedCornerShape(NgTheme.shapes.extraLargeDp.dp),
-        shadowElevation = NgTheme.effects.overlayElevationDp.dp,
+        radius = NgTheme.shapes.extraLargeDp.dp,
     ) {
         Column {
             Row(

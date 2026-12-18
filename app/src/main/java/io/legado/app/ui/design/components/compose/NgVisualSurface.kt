@@ -300,12 +300,18 @@ fun NgVisualSurface(
         !NgTheme.snapshot.isEInk && role != NgMaterialRole.MANGA_PANEL
     val usesSoftGradient = windowOwner == null && NgThemeModeStore.current(context) ==
         NgThemePresentationMode.SOFT_GRADIENT
-    val resolvedViewBackdropSource = if (usesLiquidGlass && supportsBackdropEffect && liquidBackdrop == null) {
-        viewBackdropSource ?: currentNgLiquidGlassViewBackdropSource()
+    // A Compose layer inherited from the parent window has different coordinates.
+    val pageSource = if (usesLiquidGlass && supportsBackdropEffect && windowOwner != null) {
+        val root = LocalView.current.rootView
+        windowOwner.windowLiquidGlassBackdropSource?.takeIf { it.rootView !== root }
+    } else null
+    val layer = if (pageSource == null) liquidBackdrop else null
+    val resolvedViewBackdropSource = if (usesLiquidGlass && supportsBackdropEffect && layer == null) {
+        pageSource ?: viewBackdropSource ?: currentNgLiquidGlassViewBackdropSource()
     } else null
     if (
         !usesLiquidGlass ||
-        (liquidBackdrop == null && resolvedViewBackdropSource == null) ||
+        (layer == null && resolvedViewBackdropSource == null) ||
         !supportsBackdropEffect
     ) {
         NgTransparentGlassSurface(
@@ -338,10 +344,10 @@ fun NgVisualSurface(
             highlightWidth = spec.highlightWidth,
         )
     }
-    if (liquidBackdrop != null) {
+    if (layer != null) {
         NgLiquidGlassSurface(
             modifier = modifier,
-            backdrop = liquidBackdrop,
+            backdrop = layer,
             shape = shape,
             cornerRadius = cornerRadius,
             style = liquidStyle,

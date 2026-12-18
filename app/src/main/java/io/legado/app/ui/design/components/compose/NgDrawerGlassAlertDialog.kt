@@ -20,6 +20,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalContext
+import io.legado.app.ui.design.theme.findNgWindowVisualSystemOwner
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -41,12 +43,15 @@ internal fun NgDrawerGlassAlertDialog(
     dismissButton: @Composable () -> Unit,
 ) {
     val profile = rememberNgDrawerThemeProfile()
+    val owner = LocalContext.current.findNgWindowVisualSystemOwner()
+    val liquid = owner?.windowVisualSystem?.let { it == NgVisualSystem.LIQUID_GLASS }
+        ?: (profile?.source == NgThemeDrawerProfile.LIQUID_GLASS)
     val backdrop = if (
-        profile?.source == NgThemeDrawerProfile.LIQUID_GLASS &&
+        liquid &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         !NgTheme.snapshot.isEInk
     ) {
-        LocalView.current.rootView.findNgDrawerBackdropSource()
+        owner?.windowLiquidGlassBackdropSource ?: LocalView.current.rootView.findNgDrawerBackdropSource()
     } else null
     if (backdrop == null) {
         AlertDialog(
