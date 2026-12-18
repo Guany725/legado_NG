@@ -67,6 +67,17 @@ def merge_release(sha, base):
         command("git", "commit", "-m", "Merge upstream release; retain fork workflows")
 
 
+def next_version_time(now, previous):
+    # Keep NG's hourly tag format and monotonic update ordering across rapid builds.
+    if re.fullmatch(r"3\.\d{2}\.\d{6}", previous):
+        last = dt.datetime.strptime(previous, "3.%y.%m%d%H").replace(tzinfo=now.tzinfo)
+        if now <= last or now.strftime("3.%y.%m%d%H") == previous:
+            now = last.replace(minute=now.minute) + dt.timedelta(hours=1)
+    while api(f"repos/{FORK}/releases/tags/{now.strftime('3.%y.%m%d%H')}") is not None:
+        now += dt.timedelta(hours=1)
+    return now
+
+
 def prepare(force=False):
     if os.environ.get("GITHUB_REPOSITORY") != FORK:
         raise RuntimeError("This workflow belongs to " + FORK)
@@ -92,10 +103,8 @@ def prepare(force=False):
     command("git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
     merge_release(sha, base)
     now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    now = next_version_time(now, state.get("fork_tag", "") if published else "")
     version = now.strftime("3.%y.%m%d%H")
-    # Version names follow NG's hourly update parser. Never replace an existing release.
-    if api(f"repos/{FORK}/releases/tags/{version}") is not None:
-        raise RuntimeError("A release already exists for this hour. Retry next hour.")
     state = {"release_id": upstream["id"], "upstream_tag": tag, "upstream_sha": sha, "fork_tag": version}
     STATE.parent.mkdir(exist_ok=True)
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -11,6 +11,17 @@ spec.loader.exec_module(release)
 
 
 class ReleasePolicyTest(unittest.TestCase):
+    def test_repeat_build_skips_reserved_hour_across_midnight(self):
+        now = release.dt.datetime(2026, 12, 31, 23, 47)
+        with patch.object(release, "api", side_effect=[{}, None]):
+            result = release.next_version_time(now, "3.26.123123")
+        self.assertEqual(result.strftime("3.%y.%m%d%H%M"), "3.27.01010147")
+
+    def test_available_hour_stays_unchanged(self):
+        now = release.dt.datetime(2026, 12, 18, 17, 2)
+        with patch.object(release, "api", return_value=None):
+            self.assertEqual(release.next_version_time(now, "3.26.121816"), now)
+
     def test_only_a_successfully_published_matching_release_is_skipped(self):
         state = {"release_id": 7, "upstream_sha": "a"}
         upstream = {"id": 7}
