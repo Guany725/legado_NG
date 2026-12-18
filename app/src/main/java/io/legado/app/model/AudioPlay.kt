@@ -674,7 +674,7 @@ object AudioPlay : CoroutineScope by MainScope() {
             if (first || chapterChanged) {
                 appDb.bookChapterDao.getChapter(book.bookUrl, book.durChapterIndex)?.let {
                     book.durChapterTitle = it.getDisplayTitle(
-                        ContentProcessor.get(book.name, book.origin).getTitleReplaceRules(),
+                        ContentProcessor.get(book).getTitleReplaceRules(),
                         book.getUseReplaceRule(),
                         replaceBook = book.toReplaceBook()
                     )

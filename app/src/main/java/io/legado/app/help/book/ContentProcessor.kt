@@ -23,23 +23,30 @@ import java.util.regex.Pattern
 
 class ContentProcessor private constructor(
     private val bookName: String,
-    private val bookOrigin: String
+    private val bookOrigin: String,
+    private val bookUrl: String?
 ) {
 
     companion object {
-        private val processors = hashMapOf<String, WeakReference<ContentProcessor>>()
+        private val processors = java.util.concurrent.ConcurrentHashMap<Triple<String, String, String?>, WeakReference<ContentProcessor>>()
         private val isAndroid8 = Build.VERSION.SDK_INT in 26..27
 
-        fun get(book: Book) = get(book.name, book.origin)
+        fun get(book: Book) = obtain(book.name, book.origin, book.bookUrl)
 
-        fun get(bookName: String, bookOrigin: String): ContentProcessor {
-            val processorWr = processors[bookName + bookOrigin]
-            var processor: ContentProcessor? = processorWr?.get()
-            if (processor == null) {
-                processor = ContentProcessor(bookName, bookOrigin)
-                processors[bookName + bookOrigin] = WeakReference(processor)
-            }
-            return processor
+        fun get(bookName: String, bookOrigin: String) = obtain(bookName, bookOrigin, null)
+
+        @Synchronized
+        private fun obtain(name: String, origin: String, url: String?): ContentProcessor {
+            val key = Triple(name, origin, url)
+            processors[key]?.get()?.let { return it }
+            if (processors.size > 64) processors.entries.removeAll { it.value.get() == null }
+            return ContentProcessor(name, origin, url).also { processors[key] = WeakReference(it) }
+        }
+
+        private val orders get() = appCtx.getSharedPreferences("reader_rule_order", 0)
+
+        internal fun saveOrder(url: String, ids: List<Long>) {
+            orders.edit().putString(url, ids.joinToString(",")).apply()
         }
 
         fun upReplaceRules() {
@@ -108,9 +115,15 @@ class ContentProcessor private constructor(
 
     @Synchronized
     fun upReplaceRules() {
+        val ranks = bookUrl?.let { orders.getString(it, null) }.orEmpty()
+            .split(',').mapNotNull { it.toLongOrNull() }.withIndex().associate { it.value to it.index }
+        val titles = appDb.replaceRuleDao.findEnabledByTitleScope(bookName, bookOrigin)
+        val content = appDb.replaceRuleDao.findEnabledByContentScope(bookName, bookOrigin)
+        val order = compareBy<ReplaceRule> { ranks[it.id] ?: Int.MAX_VALUE }.thenBy { it.order }
         replaceRuleSnapshot = ReplaceRuleSnapshot(
-            titleRules = appDb.replaceRuleDao.findEnabledByTitleScope(bookName, bookOrigin),
-            contentRules = appDb.replaceRuleDao.findEnabledByContentScope(bookName, bookOrigin)
+            titleRules = titles.sortedWith(order),
+            contentRules = content.sortedWith(order),
+            all = (titles + content).distinctBy { it.id }.filter { it.pattern.isNotEmpty() }.sortedWith(order)
         )
     }
 
@@ -123,7 +136,10 @@ class ContentProcessor private constructor(
         return replaceRuleSnapshot.contentRules
     }
 
+    internal fun applicableRules() = replaceRuleSnapshot.all
+
     private data class ReplaceRuleSnapshot(
+        val all: List<ReplaceRule> = emptyList(),
         val titleRules: List<ReplaceRule> = emptyList(),
         val contentRules: List<ReplaceRule> = emptyList()
     )

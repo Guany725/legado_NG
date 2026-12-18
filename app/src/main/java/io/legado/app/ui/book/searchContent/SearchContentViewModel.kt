@@ -30,7 +30,7 @@ class SearchContentViewModel(application: Application) : BaseViewModel(applicati
         this.bookUrl = bookUrl
         book = appDb.bookDao.getBook(bookUrl)
         contentProcessor = book?.let {
-            ContentProcessor.get(it.name, it.origin)
+            ContentProcessor.get(it)
         }
         return book
     }

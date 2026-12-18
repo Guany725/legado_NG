@@ -204,7 +204,7 @@ class TocActivity : VMBaseActivity<ComposeActivityBinding, TocViewModel>(
         displayTitleJob = lifecycleScope.launch {
             val useReplace = AppConfig.tocUiUseReplace && book.getUseReplaceRule()
             val displayItems = withContext(Default) {
-                val replaceRules = ContentProcessor.get(book.name, book.origin)
+                val replaceRules = ContentProcessor.get(book)
                     .getTitleReplaceRules()
                 val replaceBook = book.toReplaceBook()
                 chapters.map { chapter ->

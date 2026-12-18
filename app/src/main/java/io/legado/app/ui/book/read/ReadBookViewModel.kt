@@ -702,7 +702,7 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
         val bookUrl = expectedBookUrl ?: book.bookUrl
         if (book.bookUrl != bookUrl) return
         val useReplaceRule = book.getUseReplaceRule()
-        val contentProcessor = ContentProcessor.get(book.name, book.origin)
+        val contentProcessor = ContentProcessor.get(book)
         contentProcessor.upReplaceRules()
         if (useReplaceRule) {
             try {

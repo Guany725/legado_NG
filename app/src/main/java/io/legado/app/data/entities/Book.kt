@@ -410,7 +410,7 @@ data class Book(
             newBook.durChapterIndex = BookHelp
                 .getDurChapter(durChapterIndex, durChapterTitle, toc, totalChapterNum)
             newBook.durChapterTitle = toc[newBook.durChapterIndex].getDisplayTitle(
-                ContentProcessor.get(newBook.name, newBook.origin).getTitleReplaceRules(),
+                ContentProcessor.get(newBook).getTitleReplaceRules(),
                 getUseReplaceRule(),
                 replaceBook = toReplaceBook()
             )

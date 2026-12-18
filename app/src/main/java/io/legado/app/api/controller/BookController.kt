@@ -198,7 +198,7 @@ object BookController {
         }
         var content: String? = BookHelp.getContent(book, chapter)
         if (content != null) {
-            val contentProcessor = ContentProcessor.get(book.name, book.origin)
+            val contentProcessor = ContentProcessor.get(book)
             content = runBlocking {
                 contentProcessor.getContent(book, chapter, content, includeTitle = false)
                     .toString()
@@ -210,7 +210,7 @@ object BookController {
         try {
             content = runBlocking {
                 WebBook.getContentAwait(bookSource, book, chapter).let {
-                    val contentProcessor = ContentProcessor.get(book.name, book.origin)
+                    val contentProcessor = ContentProcessor.get(book)
                     contentProcessor.getContent(book, chapter, it, includeTitle = false)
                         .toString()
                 }

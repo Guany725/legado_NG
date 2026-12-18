@@ -569,7 +569,7 @@ internal abstract class CatalogDrawerDialog : BottomSheetDialogFragment() {
         val useReplace = visualStyle() != CatalogDrawerVisualStyle.LISTENING &&
             AppConfig.tocUiUseReplace && book?.getUseReplaceRule() == true
         val rules = if (useReplace && book != null) {
-            ContentProcessor.get(book.name, book.origin).getTitleReplaceRules()
+            ContentProcessor.get(book).getTitleReplaceRules()
         } else null
         val replaceBook = if (useReplace) book?.toReplaceBook() else null
         return chapters.map {

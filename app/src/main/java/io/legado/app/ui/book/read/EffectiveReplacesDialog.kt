@@ -18,6 +18,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.lifecycle.lifecycleScope
+import io.legado.app.help.book.ContentProcessor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -67,7 +75,12 @@ import io.legado.app.utils.showDialogFragment
 class EffectiveReplacesDialog : DialogFragment(), ReplaceRuleEditDialog.Callback {
 
     private val viewModel by activityViewModels<ReadBookViewModel>()
-    private var effectiveItems by mutableStateOf(emptyList<EffectiveReplaceItem>())
+    private var effectiveItems by mutableStateOf(emptyList<EffectiveReplaceItem>(), androidx.compose.runtime.neverEqualPolicy())
+    private var loadJob: kotlinx.coroutines.Job? = null
+    private var targetUrl: String? = null
+    private var loading by mutableStateOf(true)
+    private var enabledForBook by mutableStateOf(true)
+    private var pendingOrder = false
     private var showChineseConverterSelector by mutableStateOf(false)
     private var isEdit = false
 
@@ -93,14 +106,18 @@ class EffectiveReplacesDialog : DialogFragment(), ReplaceRuleEditDialog.Callback
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        effectiveItems = buildEffectiveItems()
+        targetUrl = ReadBook.book?.bookUrl
+        refreshItems()
         val snapshot = ReadDrawerStyle.themeSnapshot(requireContext())
         val chineseModes = resources.getStringArray(R.array.chinese_mode).toList()
         (view as ComposeView).setContent {
             NgAppTheme(snapshot = snapshot, updateSystemBars = false) {
                 EffectiveReplacesPanel(
                     title = getString(R.string.effective_replaces),
-                    emptyLabel = getString(R.string.no_effective_replace_rules),
+                    emptyLabel = if (loading) "正在读取规则…" else getString(R.string.no_effective_replace_rules),
+                    enabledForBook = enabledForBook,
+                    onMove = ::moveRule,
+                    onDrop = ::saveOrder,
                     disableLabel = getString(R.string.replace_rule_disable),
                     items = effectiveItems,
                     onItemClick = ::onItemClick,
@@ -126,9 +143,10 @@ class EffectiveReplacesDialog : DialogFragment(), ReplaceRuleEditDialog.Callback
     }
 
     override fun onDismiss(dialog: DialogInterface) {
+        saveOrder()
         super.onDismiss(dialog)
         if (isEdit) {
-            viewModel.replaceRuleChanged()
+            viewModel.replaceRuleChanged(targetUrl)
         }
     }
 
@@ -141,27 +159,41 @@ class EffectiveReplacesDialog : DialogFragment(), ReplaceRuleEditDialog.Callback
         }
     }
 
-    private fun buildEffectiveItems(): List<EffectiveReplaceItem> {
-        val rules = ReadBook.curTextChapter?.effectiveReplaceRules.orEmpty()
-        return buildList {
-            rules.forEachIndexed { index, rule ->
-                add(
-                    EffectiveReplaceItem(
-                        key = "rule:${rule.id}:$index",
-                        rule = rule,
-                    )
-                )
-            }
-            if (AppConfig.chineseConverterType > 0) {
-                add(
-                    EffectiveReplaceItem(
-                        key = CHINESE_CONVERTER_KEY,
-                        rule = ReplaceRule(0, "繁简转换"),
-                        isChineseConverter = true,
-                    )
-                )
-            }
+    private fun refreshItems() {
+        val book = ReadBook.book?.takeIf { it.bookUrl == targetUrl } ?: run {
+            loading = false
+            return
         }
+        enabledForBook = book.getUseReplaceRule()
+        loadJob?.cancel()
+        loadJob = viewLifecycleOwner.lifecycleScope.launch {
+            val rules = withContext(Dispatchers.IO) {
+                ContentProcessor.get(book).apply { upReplaceRules() }.applicableRules()
+            }
+            effectiveItems = buildList {
+                if (AppConfig.chineseConverterType > 0) {
+                    add(EffectiveReplaceItem(CHINESE_CONVERTER_KEY, ReplaceRule(0, "繁简转换"), true))
+                }
+                rules.forEach { add(EffectiveReplaceItem("rule:${it.id}", it)) }
+            }
+            loading = false
+        }
+    }
+
+    private fun moveRule(from: Any, to: Any) {
+        val start = effectiveItems.indexOfFirst { it.key == from && !it.isChineseConverter }
+        val end = effectiveItems.indexOfFirst { it.key == to && !it.isChineseConverter }
+        if (start < 0 || end < 0 || start == end) return
+        effectiveItems = effectiveItems.toMutableList().apply { add(end, removeAt(start)) }
+        pendingOrder = true
+    }
+
+    private fun saveOrder() {
+        val url = targetUrl ?: return
+        if (!pendingOrder) return
+        ContentProcessor.saveOrder(url, effectiveItems.filterNot { it.isChineseConverter }.map { it.rule.id })
+        pendingOrder = false
+        isEdit = true
     }
 
     private fun onItemClick(item: EffectiveReplaceItem) {
@@ -174,6 +206,7 @@ class EffectiveReplacesDialog : DialogFragment(), ReplaceRuleEditDialog.Callback
 
     override fun onReplaceRuleSaved() {
         isEdit = true
+        refreshItems()
     }
 
     private fun removeItem(item: EffectiveReplaceItem) {
@@ -182,14 +215,14 @@ class EffectiveReplacesDialog : DialogFragment(), ReplaceRuleEditDialog.Callback
         if (item.isChineseConverter) {
             AppConfig.chineseConverterType = 0
         } else {
-            item.rule.isEnabled = false
-            appDb.replaceRuleDao.insert(item.rule)
+            appDb.replaceRuleDao.update(item.rule.copy(isEnabled = false))
         }
     }
 
     private fun selectChineseConverter(index: Int) {
         if (AppConfig.chineseConverterType != index) {
             AppConfig.chineseConverterType = index
+            refreshItems()
             isEdit = true
         }
         showChineseConverterSelector = false
@@ -212,6 +245,9 @@ private fun EffectiveReplacesPanel(
     emptyLabel: String,
     disableLabel: String,
     items: List<EffectiveReplaceItem>,
+    enabledForBook: Boolean,
+    onMove: (Any, Any) -> Unit,
+    onDrop: () -> Unit,
     onItemClick: (EffectiveReplaceItem) -> Unit,
     onRemove: (EffectiveReplaceItem) -> Unit,
 ) {
@@ -237,7 +273,18 @@ private fun EffectiveReplacesPanel(
             )
             return@ReadConfigDialogSurface
         }
+        val listState = rememberLazyListState()
+        val reorder = rememberReorderableLazyListState(listState) { from, to ->
+            onMove(from.key, to.key)
+        }
+        Text(
+            text = if (enabledForBook) "本书适用的规则 · 长按左侧拖动，顺序仅对本书生效"
+                else "本书已关闭替换，以下规则将在开启后生效",
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            color = Color(NgTheme.colors.onSurfaceVariant), fontSize = 12.sp,
+        )
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 10.dp)
@@ -247,12 +294,17 @@ private fun EffectiveReplacesPanel(
                 items = items,
                 key = { _, item -> item.key },
             ) { index, item ->
-                EffectiveReplaceRow(
-                    item = item,
-                    disableLabel = disableLabel,
-                    onClick = { onItemClick(item) },
-                    onRemove = { onRemove(item) },
-                )
+                ReorderableItem(state = reorder, key = item.key, enabled = !item.isChineseConverter) { _ ->
+                    EffectiveReplaceRow(
+                        item = item,
+                        handle = if (item.isChineseConverter) null else Modifier.longPressDraggableHandle(
+                            onDragStopped = { onDrop() },
+                        ),
+                        disableLabel = disableLabel,
+                        onClick = { onItemClick(item) },
+                        onRemove = { onRemove(item) },
+                    )
+                }
                 if (index < items.lastIndex) {
                     Box(
                         modifier = Modifier
@@ -272,6 +324,7 @@ private fun EffectiveReplacesPanel(
 @Composable
 private fun EffectiveReplaceRow(
     item: EffectiveReplaceItem,
+    handle: Modifier?,
     disableLabel: String,
     onClick: () -> Unit,
     onRemove: () -> Unit,
@@ -282,17 +335,28 @@ private fun EffectiveReplaceRow(
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = 12.dp, end = 4.dp),
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = item.rule.name,
-            modifier = Modifier.weight(1f),
-            color = Color(NgTheme.colors.onSurface),
-            fontSize = 15.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            if (handle != null) Icon(
+                painter = painterResource(R.drawable.ic_drag_handle),
+                contentDescription = "长按拖动调整顺序",
+                modifier = handle.size(44.dp).padding(10.dp),
+                tint = Color(NgTheme.colors.onSurfaceVariant),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(item.rule.name.ifBlank { item.rule.pattern }, color = Color(NgTheme.colors.onSurface),
+                fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val label = when {
+                item.isChineseConverter -> "固定在替换前执行"
+                item.rule.scopeTitle && item.rule.scopeContent -> "标题和正文"
+                item.rule.scopeTitle -> "标题"
+                else -> "正文"
+            }
+            Text(label, color = Color(NgTheme.colors.onSurfaceVariant), fontSize = 12.sp)
+        }
         Box(
             modifier = Modifier
                 .size(44.dp)

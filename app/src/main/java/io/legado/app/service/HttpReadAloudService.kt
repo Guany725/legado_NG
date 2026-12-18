@@ -1451,7 +1451,7 @@ class HttpReadAloudService : BaseReadAloudService(),
             val bookSource = ReadBook.bookSource ?: return null
             CacheBook.getOrCreate(bookSource, book).downloadAwait(chapter)
         }
-        val contentProcessor = ContentProcessor.get(book.name, book.origin)
+        val contentProcessor = ContentProcessor.get(book)
         val displayTitle = chapter.getDisplayTitle(
             contentProcessor.getTitleReplaceRules(),
             book.getUseReplaceRule(),

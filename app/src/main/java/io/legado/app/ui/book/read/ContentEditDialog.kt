@@ -343,7 +343,7 @@ class ContentEditDialog : DialogFragment() {
                     }
                 }
                 return@execute draftContent ?: content ?: let {
-                    val contentProcessor = ContentProcessor.get(book.name, book.origin)
+                    val contentProcessor = ContentProcessor.get(book)
                     val content = BookHelp.getContent(book, chapter) ?: return@let null
                     val prepared = contentProcessor.getContent(book, chapter, content, includeTitle = false)
                     if (book.isEpub) {

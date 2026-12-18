@@ -366,7 +366,7 @@ class ExportBookService : BaseService() {
         append: (text: String, srcList: ArrayList<SrcData>?) -> Unit
     ) = coroutineScope {
         val useReplace = config.useReplace && book.getUseReplaceRule()
-        val contentProcessor = ContentProcessor.get(book.name, book.origin)
+        val contentProcessor = ContentProcessor.get(book)
         val qy = "${book.name}\n${
             getString(R.string.author_show, book.getRealAuthor())
         }\n${
@@ -688,7 +688,7 @@ class ExportBookService : BaseService() {
     ) = coroutineScope {
         //正文
         val useReplace = config.useReplace && book.getUseReplaceRule()
-        val contentProcessor = ContentProcessor.get(book.name, book.origin)
+        val contentProcessor = ContentProcessor.get(book)
         val replaceBook = book.toReplaceBook()
         val threads = if (config.parallel) {
             AppConst.MAX_THREAD
@@ -903,7 +903,7 @@ class ExportBookService : BaseService() {
         ) {
             //正文
             val useReplace = useReplaceRule && book.getUseReplaceRule()
-            val contentProcessor = ContentProcessor.get(book.name, book.origin)
+            val contentProcessor = ContentProcessor.get(book)
             val replaceBook = book.toReplaceBook()
             var chapterList: MutableList<BookChapter> = ArrayList()
             appDb.bookChapterDao.getChapterList(book.bookUrl).forEachIndexed { index, chapter ->
