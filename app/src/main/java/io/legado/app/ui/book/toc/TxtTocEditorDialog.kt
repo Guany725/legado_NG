@@ -11,6 +11,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.legado.app.ui.design.components.compose.NgEditorGlass
+import io.legado.app.ui.design.components.compose.NgEditorAlert
 import io.legado.app.R
 import io.legado.app.data.appDb
 import kotlinx.coroutines.ensureActive
@@ -61,7 +63,7 @@ internal fun TxtTocEditorDialog(book: Book, onDismiss: () -> Unit, onSaved: (Boo
         if (dirty || busy) askDiscard = true else onDismiss()
     }
     Dialog(onDismissRequest = { close() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
+        NgEditorGlass(Modifier.fillMaxSize(), radius = 0.dp) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(enabled = !saving, onClick = { close() }) { Text(stringResource(R.string.cancel)) }
@@ -81,7 +83,7 @@ internal fun TxtTocEditorDialog(book: Book, onDismiss: () -> Unit, onSaved: (Boo
                 if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(stringResource(R.string.txt_toc_entry_count, entries.size), modifier = Modifier.padding(12.dp))
-                    FilledTonalButton(enabled = !busy && document != null, onClick = {
+                    TextButton(enabled = !busy && document != null, onClick = {
                         adding = !adding
                         matches = null
                         query = ""
@@ -121,7 +123,8 @@ internal fun TxtTocEditorDialog(book: Book, onDismiss: () -> Unit, onSaved: (Boo
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
                         items(visible) { entry ->
                             val existing = indexed[document!!.offset(entry)]
-                            ListItem(headlineContent = { Text(existing?.title ?: entry.title, maxLines = 3) },
+                            ListItem(colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                                headlineContent = { Text(existing?.title ?: entry.title, maxLines = 3) },
                                 supportingContent = { Text(stringResource(R.string.txt_toc_line_number, entry.line + 1)) },
                                 trailingContent = { Text(if (!adding) "编辑" else if (existing == null) "添加" else "已添加",
                                     color = MaterialTheme.colorScheme.primary) },
@@ -138,7 +141,7 @@ internal fun TxtTocEditorDialog(book: Book, onDismiss: () -> Unit, onSaved: (Boo
     }
     editing?.let { entry ->
         val isNew = indexed[document!!.offset(entry)] == null
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text(if (isNew) "新增目录条目" else "编辑目录条目") },
+        NgEditorAlert(onDismissRequest = { editing = null }, title = { Text(if (isNew) "新增目录条目" else "编辑目录条目") },
             text = {
                 Column {
                     OutlinedTextField(value = editTitle, onValueChange = { editTitle = it.take(160) }, singleLine = true,
@@ -166,7 +169,7 @@ internal fun TxtTocEditorDialog(book: Book, onDismiss: () -> Unit, onSaved: (Boo
                 }
             })
     }
-    if (askDiscard) AlertDialog(onDismissRequest = { askDiscard = false },
+    if (askDiscard) NgEditorAlert(onDismissRequest = { askDiscard = false },
         text = { Text(stringResource(R.string.txt_toc_discard)) },
         confirmButton = { TextButton(onClick = { job?.cancel(); onDismiss() }) { Text(stringResource(R.string.txt_toc_exit)) } },
         dismissButton = { TextButton(onClick = { askDiscard = false }) { Text(stringResource(R.string.cancel)) } })

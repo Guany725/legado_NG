@@ -2,6 +2,12 @@ package io.legado.app.ui.widget
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.widget.FrameLayout
+import androidx.compose.ui.unit.dp
+import io.legado.app.help.config.NgVisualSystem
+import io.legado.app.ui.design.components.compose.NgLiquidGlassDefaults
+import io.legado.app.ui.design.components.compose.NgMaterialRole
+import io.legado.app.ui.design.components.view.NgViewLiquidGlassBackdropView
 import android.graphics.Rect
 import android.os.Build
 import android.transition.Slide
@@ -550,6 +556,24 @@ class NgReadingActionPopup(
         marginDp: Int = SCREEN_MARGIN_DP
     ) {
         val root = anchor.rootView
+        val page = root.findViewById<View>(R.id.read_view)
+        val menu = contentView
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && page != null &&
+            menu is ScrollView && !io.legado.app.help.config.AppConfig.isEInkMode) {
+            // Keep the sampled page fixed while the menu scrolls in its own window.
+            menu.getChildAt(0)?.background?.mutate()?.alpha = 110
+            val glass = NgViewLiquidGlassBackdropView(anchor.context).apply {
+                renderer.sourceView = page
+                renderer.visualSystemOverride = NgVisualSystem.LIQUID_GLASS
+                renderer.role = NgMaterialRole.OVERLAY
+                renderer.specOverride = NgLiquidGlassDefaults.spec(NgMaterialRole.OVERLAY).copy(blurRadius = 14.dp)
+                renderer.cornerRadiusPx = CORNER_RADIUS_DP.dpToPx().toFloat()
+            }
+            contentView = FrameLayout(anchor.context).apply {
+                addView(glass, FrameLayout.LayoutParams(-1, -1))
+                addView(menu, FrameLayout.LayoutParams(-1, -2))
+            }
+        }
         val margin = marginDp.dpToPx()
         val rootLocation = IntArray(2)
         root.getLocationOnScreen(rootLocation)

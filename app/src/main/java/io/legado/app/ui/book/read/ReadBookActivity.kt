@@ -682,7 +682,9 @@ class ReadBookActivity : BaseReadBookActivity(),
             R.id.menu_log -> showDialogFragment<AppLogDialog>()
             R.id.menu_network_log -> showDialogFragment<NetworkLogDialog>()
             R.id.menu_toc_regex -> showDialogFragment(
-                TxtTocRuleDialog(ReadBook.book?.tocUrl)
+                TxtTocRuleDialog(ReadBook.book?.tocUrl?.takeUnless {
+                    it.startsWith(io.legado.app.model.localBook.TxtTocEditor.PREFIX)
+                })
             )
 
             R.id.menu_reverse_content -> ReadBook.book?.let {

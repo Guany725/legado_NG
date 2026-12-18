@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.background
 import android.view.View
 import android.widget.ImageView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.lifecycleScope
 import com.bumptech.glide.Glide
+import io.legado.app.ui.design.components.compose.NgEditorGlass
+import io.legado.app.ui.design.components.compose.NgEditorAlert
 import io.legado.app.R
 import io.legado.app.base.BaseFragment
 import io.legado.app.constant.EventBus
@@ -147,8 +148,8 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
                     if (album == null) {
                         item {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Button(modifier = Modifier.weight(1f), enabled = !busy, onClick = { editingId = null; editName = "" }) { Text(stringResource(R.string.album_create)) }
-                                FilledTonalButton(modifier = Modifier.weight(1f), enabled = !busy,
+                                TextButton(modifier = Modifier.weight(1f), enabled = !busy, onClick = { editingId = null; editName = "" }) { Text(stringResource(R.string.album_create)) }
+                                TextButton(modifier = Modifier.weight(1f), enabled = !busy,
                                     onClick = { importPicker.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text(stringResource(R.string.album_import)) }
                             }
                             Text(stringResource(R.string.album_manager_hint), style = MaterialTheme.typography.bodySmall,
@@ -158,12 +159,10 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
                         items(library.albums, key = { it.id }) { entry ->
                             val active = library.selectedAlbumId == entry.id
                             val cover = entry.lightImages.firstOrNull() ?: entry.darkImages.firstOrNull()
-                            Surface(shape = MaterialTheme.shapes.large,
-                                color = if (active) colors.secondaryContainer else colors.surfaceContainer,
-                                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(enabled = !busy) { selectedId = entry.id }) {
+                            NgEditorGlass(modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(enabled = !busy) { selectedId = entry.id }) {
                                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    val thumb = Modifier.size(52.dp, 72.dp).clip(MaterialTheme.shapes.small).background(colors.surface)
+                                    val thumb = Modifier.size(52.dp, 72.dp).clip(MaterialTheme.shapes.small)
                                     if (cover != null) AlbumImage(cover, thumb, true)
                                     else Box(thumb, contentAlignment = Alignment.Center) { Text("＋", color = colors.primary) }
                                     Column(Modifier.weight(1f)) {
@@ -183,7 +182,7 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
                                 TextButton(enabled = !busy, onClick = { selectedId = null }) { Text(stringResource(R.string.album_back)) }
                                 Text(album.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 2)
                             }
-                            Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainer) {
+                            NgEditorGlass(Modifier.fillMaxWidth()) {
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         TextButton(enabled = !busy, onClick = { runOperation { NgCoverAlbumStore.select(ctx, album.id) } }) { Text(stringResource(R.string.album_use)) }
@@ -194,7 +193,11 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         listOf(false, true).forEach { night ->
                                             val count = if (night) album.darkImages.size else album.lightImages.size
-                                            FilterChip(selected = dark == night, enabled = !busy, onClick = { dark = night },
+                                            FilterChip(selected = dark == night,
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                                    selectedLabelColor = colors.primary),
+                                                leadingIcon = if (dark == night) ({ Text("✓") }) else null, enabled = !busy, onClick = { dark = night },
                                                 modifier = Modifier.weight(1f), label = { Text(stringResource(if (night) R.string.night else R.string.day) + " · $count") })
                                         }
                                     }
@@ -214,7 +217,7 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 row.forEach { path ->
                                     AlbumImage(path, Modifier.weight(1f).aspectRatio(0.72f).clip(MaterialTheme.shapes.medium)
-                                        .background(colors.surfaceVariant).clickable(enabled = !busy) { preview = path }, true)
+                                        .clickable(enabled = !busy) { preview = path }, true)
                                 }
                                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
@@ -234,12 +237,12 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalButton(enabled = !busy, onClick = {
+                    TextButton(enabled = !busy, onClick = {
                         pendingId = album.id
                         pendingDark = dark
                         imagesPicker.launch(arrayOf("image/*"))
                     }) { Text("从文件添加") }
-                    Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
+                    TextButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = {
                         pendingId = album.id
                         pendingDark = dark
                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -248,7 +251,7 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
             }
         }
         editName?.let { value ->
-            AlertDialog(onDismissRequest = { editName = null },
+            NgEditorAlert(onDismissRequest = { editName = null },
                 title = { Text(stringResource(R.string.album_name)) },
                 text = { OutlinedTextField(value = value, onValueChange = { if (it.length <= 120) editName = it }, singleLine = true) },
                 confirmButton = { TextButton(enabled = value.isNotBlank(), onClick = {
@@ -262,12 +265,12 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
             )
         }
         confirm?.let { (message, action) ->
-            AlertDialog(onDismissRequest = { confirm = null }, text = { Text(message) },
+            NgEditorAlert(onDismissRequest = { confirm = null }, text = { Text(message) },
                 confirmButton = { TextButton(onClick = { confirm = null; action() }) { Text(stringResource(R.string.ok)) } },
                 dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.cancel)) } })
         }
         preview?.let { path ->
-            AlertDialog(onDismissRequest = { preview = null },
+            NgEditorAlert(onDismissRequest = { preview = null },
                 dismissButton = {
                     if (album != null) TextButton(onClick = {
                         preview = null
@@ -280,7 +283,7 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
                 confirmButton = { TextButton(onClick = { preview = null }) { Text(stringResource(R.string.ok)) } })
         }
         notice?.let { message ->
-            AlertDialog(onDismissRequest = { notice = null }, text = { Text(message) },
+            NgEditorAlert(onDismissRequest = { notice = null }, text = { Text(message) },
                 confirmButton = { TextButton(onClick = { notice = null }) { Text(stringResource(R.string.ok)) } })
         }
     }

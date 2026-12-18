@@ -118,6 +118,10 @@ import io.legado.app.ui.book.bookmark.AllBookmarkFilter
 import io.legado.app.ui.book.bookmark.BookmarkNoteFilter
 import io.legado.app.ui.book.bookmark.buildAllBookmarkCollection
 import io.legado.app.ui.book.toc.TocViewModel
+import io.legado.app.help.book.isLocalTxt
+import io.legado.app.ui.book.toc.TxtTocEditorDialog
+import io.legado.app.ui.book.toc.rule.TxtTocRuleDialog
+import io.legado.app.model.localBook.TxtTocEditor
 import io.legado.app.ui.design.components.compose.LocalNgPaneBounds
 import io.legado.app.ui.design.components.compose.NgBottomDrawerSurface
 import io.legado.app.ui.design.components.compose.NgDrawerContentCardStyle
@@ -260,7 +264,24 @@ internal abstract class CatalogDrawerDialog : BottomSheetDialogFragment() {
         }
         (view as ComposeView).setContent {
             val catalogContent: @Composable () -> Unit = {
+                var editing by remember(book.bookUrl) { mutableStateOf(false) }
+                val txt = this@CatalogDrawerDialog is ReadCatalogDialog && book.isLocalTxt
+                if (editing) {
+                    TxtTocEditorDialog(catalogBook()?.copy() ?: book.copy(),
+                        onDismiss = { editing = false },
+                        onSaved = {
+                            editing = false
+                            dismissAllowingStateLoss()
+                        })
+                }
                 ReadCatalogPanel(
+                    showTxtActions = txt,
+                    editTxt = { editing = true },
+                    chooseRule = {
+                        val rule = catalogBook()?.tocUrl?.takeUnless { it.startsWith(TxtTocEditor.PREFIX) }
+                        TxtTocRuleDialog(rule).show(parentFragmentManager, "txtTocRule")
+                        dismissAllowingStateLoss()
+                    },
                     chapterCount = chapterCount,
                     bookmarks = bookmarks,
                     cachedChapterFiles = cachedChapterFiles,
@@ -670,6 +691,9 @@ private const val CATALOG_RETAINED_PAGE_RADIUS = 2
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadCatalogPanel(
+    showTxtActions: Boolean,
+    editTxt: () -> Unit,
+    chooseRule: () -> Unit,
     book: Book,
     onDismiss: () -> Unit,
     chapterCount: Int,
@@ -968,6 +992,19 @@ private fun ReadCatalogPanel(
             }
         } else CatalogToolsButton(toolsActive, contentColor, accentColor, onToolsAction)
     }
+    val txtActions: @Composable () -> Unit = {
+        if (showTxtActions && selectedTab == CatalogTab.Chapters) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly) {
+                androidx.compose.material3.TextButton(enabled = chapterActionsEnabled, onClick = chooseRule) {
+                    Text("目录规则", color = accentColor)
+                }
+                androidx.compose.material3.TextButton(enabled = chapterActionsEnabled, onClick = editTxt) {
+                    Text("编辑目录", color = accentColor)
+                }
+            }
+        }
+    }
     val chapterToolsPanel: @Composable () -> Unit = {
         CatalogToolsPanel(query, stringResource(R.string.read_catalog_search_chapters), changeQuery,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -1055,6 +1092,7 @@ private fun ReadCatalogPanel(
                             }
                             catalogHeaderAction()
                         }
+                        txtActions()
                         if (toolsExpanded || persistentChapterSearch) {
                             if (selectedTab == CatalogTab.Bookmarks) bookmarkToolsPanel() else chapterToolsPanel()
                         }
@@ -1252,6 +1290,7 @@ private fun ReadCatalogPanel(
                     catalogHeaderAction()
                 }
             }
+            txtActions()
             Spacer(Modifier.height(4.dp))
             HorizontalPager(
                 state = pagerState,
