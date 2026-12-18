@@ -36,4 +36,22 @@ class TxtTocEditorTest {
         assertThrows(IllegalArgumentException::class.java) { TxtTocEditor.storedEntries(book, changed) }
         assertThrows(IllegalArgumentException::class.java) { doc.chapters(book, listOf(TxtTocEntry(90, "虚构位置"))) }
     }
+
+    @Test fun manualSplitRenameDeleteAndRestorePreserveBody() {
+        val doc = TxtTocDocument("第一章\n甲\n第二章\n乙\n尾声\n丙".toByteArray(), Charsets.UTF_8)
+        val book = Book(bookUrl = "manual")
+        val original = doc.chapters(book, listOf(TxtTocEntry(0, "第一章"), TxtTocEntry(4, "尾声")))
+        val existing = doc.current(original)
+        val added = listOf(existing.first().copy(title = "开篇"), TxtTocEntry(2, "第二章"), existing.last())
+        book.tocUrl = TxtTocEditor.encode(doc, added)
+        val restored = requireNotNull(TxtTocEditor.storedEntries(book, doc))
+        assertEquals(added, restored)
+        val chapters = doc.chapters(book, restored)
+        assertEquals(listOf("开篇", "第二章", "尾声"), chapters.map { it.title })
+        assertEquals(original.last().start, chapters.last().start)
+        val merged = doc.chapters(book, restored.dropLast(1))
+        assertEquals(doc.bytes.size.toLong(), merged.last().end)
+        val keep = TxtTocEntry(3, "继续", body = doc.lines[3].byteStart)
+        assertEquals(doc.lines[3].byteStart, doc.chapters(book, existing + keep)[1].start)
+    }
 }

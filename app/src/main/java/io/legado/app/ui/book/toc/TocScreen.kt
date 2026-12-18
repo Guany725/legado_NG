@@ -125,6 +125,7 @@ internal data class TocUiState(
 
 internal enum class TocMenuAction(val itemId: Int) {
     TocRegex(0x7501),
+    EditTxtToc(0x750a),
     SplitLongChapter(0x7502),
     ReverseToc(0x7503),
     UseReplace(0x7504),
@@ -466,6 +467,7 @@ private fun tocMenuItems(state: TocUiState): List<NgExpandableActionMenuItem> = 
     } else {
         if (state.isLocalTxt) {
             add(TocMenuAction.TocRegex.item(R.string.txt_toc_rule, R.drawable.ic_code))
+            add(TocMenuAction.EditTxtToc.item(R.string.txt_toc_editor, R.drawable.ic_code))
             add(
                 TocMenuAction.SplitLongChapter.item(
                     R.string.split_long_chapter,

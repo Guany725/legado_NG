@@ -8,8 +8,8 @@ import io.legado.app.data.entities.BookChapter
 import java.nio.charset.Charset
 import java.security.MessageDigest
 
-/** Read directories saved by earlier releases. */
-data class TxtTocEntry(val line: Int, val title: String, val volume: Boolean = false)
+/** Explicit byte ranges preserve native splits and entries that keep their first line. */
+data class TxtTocEntry(val line: Int, val title: String, val volume: Boolean = false, val anchor: Long? = null, val body: Long? = null)
 data class TxtTocLine(val id: Int, val start: Int, val end: Int, val byteStart: Long, val byteEnd: Long)
 
 class TxtTocDocument(val bytes: ByteArray, encoding: Charset) {
@@ -38,26 +38,48 @@ class TxtTocDocument(val bytes: ByteArray, encoding: Charset) {
 
     fun rawLine(id: Int): String = lines[id].let { text.substring(it.start, it.end).trimEnd('\r', '\n').trimStart('\uFEFF') }
     fun title(id: Int): String = rawLine(id).trim()
+    fun preview(id: Int): String = lines[id].let { text.substring(it.start, minOf(text.length, it.start + 420)) }
+
+    fun offset(entry: TxtTocEntry) = entry.anchor ?: lines[entry.line].byteStart
+
+    fun current(chapters: List<BookChapter>): List<TxtTocEntry> {
+        val ordered = chapters.sortedBy { it.start }
+        return ordered.mapIndexed { index, chapter ->
+            val body = requireNotNull(chapter.start) { "章节缺少原文位置" }
+            val previous = ordered.getOrNull(index - 1)?.end ?: 0L
+            require(body in 0L..bytes.size.toLong()) { "章节位置超出原文范围" }
+            val boundary = previous.coerceIn(0L, body)
+            val header = lines.binarySearchBy(body) { it.byteStart }.let { if (it >= 0) it - 1 else -it - 2 }
+            val anchor = lines.getOrNull(header)?.takeIf {
+                it.byteStart >= boundary && title(it.id) == chapter.title.trim()
+            }?.byteStart ?: boundary
+            val line = lines.binarySearchBy(anchor) { it.byteStart }.let { if (it < 0) -it - 2 else it }
+            TxtTocEntry(line, chapter.title, chapter.isVolume, anchor, body)
+        }
+    }
+
     fun chapters(book: Book, entries: List<TxtTocEntry>): ArrayList<BookChapter> {
         require(entries.isNotEmpty()) { "目录不能为空" }
-        require(entries.map { it.line }.distinct().size == entries.size) { "目录位置重复" }
-        val sorted = entries.sortedBy { it.line }
-        require(sorted.all { it.line in lines.indices && it.title.isNotBlank() && it.title.length <= 160 }) { "目录条目无效" }
+        require(entries.all { it.line in lines.indices && it.title.isNotBlank() }) { "目录条目无效" }
+        val sorted = entries.sortedBy(::offset)
+        require(sorted.distinctBy(::offset).size == sorted.size) { "目录位置重复" }
         val result = arrayListOf<BookChapter>()
-        val first = lines[sorted.first().line]
-        if (text.substring(0, first.start).trim().trim('\uFEFF').isNotBlank()) {
-            result += BookChapter(title = "前言", start = 0, end = first.byteStart)
+        val first = offset(sorted.first())
+        require(first in 0L..bytes.size.toLong())
+        if (first > 0 && String(bytes, 0, first.toInt(), charset).trim().trim('\uFEFF').isNotBlank()) {
+            result += BookChapter(title = "前言", start = 0, end = first)
         }
         sorted.forEachIndexed { i, entry ->
-            val line = lines[entry.line]
-            val end = sorted.getOrNull(i + 1)?.let { lines[it.line].byteStart } ?: bytes.size.toLong()
-            result += BookChapter(title = entry.title.trim(), start = line.byteEnd, end = end,
-                isVolume = line.byteEnd == end)
+            val start = entry.body ?: lines[entry.line].byteEnd
+            val end = sorted.getOrNull(i + 1)?.let(::offset) ?: bytes.size.toLong()
+            require(offset(entry) <= start && start <= end && end <= bytes.size) { "章节位置重叠，请重新选择" }
+            result += BookChapter(title = entry.title.trim(), start = start, end = end,
+                isVolume = start == end)
         }
         result.forEachIndexed { index, chapter ->
             chapter.index = index
             chapter.bookUrl = book.bookUrl
-            chapter.url = "txt-edited:$hash:${chapter.start}"
+            chapter.url = "txt-edited:$hash:${chapter.start}:$index"
         }
         return result
     }
@@ -94,7 +116,7 @@ object TxtTocEditor {
         if (!book.tocUrl.startsWith(PREFIX)) return null
         val saved = JsonParser.parseString(book.tocUrl.removePrefix(PREFIX)).asJsonObject
         val doc = read(book)
-        require(saved.get("hash").asString == doc.hash) { "TXT 内容已变更，请重新选择目录规则或整理目录" }
+        require(saved.get("hash").asString == doc.hash) { "TXT 内容已变更，请重新选择目录规则" }
         return doc.chapters(book, decodeEntries(saved.getAsJsonArray("entries")))
     }
 
@@ -106,12 +128,15 @@ object TxtTocEditor {
     private fun entryJson(entries: List<TxtTocEntry>) = JsonArray().apply {
         entries.forEach { entry -> add(JsonObject().apply {
             addProperty("line", entry.line); addProperty("title", entry.title); addProperty("volume", entry.volume)
+            entry.anchor?.let { addProperty("anchor", it) }
+            entry.body?.let { addProperty("body", it) }
         }) }
     }
 
     private fun decodeEntries(array: JsonArray): List<TxtTocEntry> = array.map {
         val item = it.asJsonObject
-        TxtTocEntry(item.get("line").asInt, item.get("title").asString, item.get("volume")?.asBoolean == true)
+        TxtTocEntry(item.get("line").asInt, item.get("title").asString, item.get("volume")?.asBoolean == true,
+            item.get("anchor")?.asLong, item.get("body")?.asLong)
     }
 
 }

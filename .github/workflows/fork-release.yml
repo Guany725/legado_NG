@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.event.head_commit.message != 'Pause current release for editor changes' && github.repository == 'Guany725/legado_NG' && github.ref == 'refs/heads/main'
+    if: github.repository == 'Guany725/legado_NG' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
