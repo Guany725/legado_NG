@@ -3,14 +3,13 @@ package io.legado.app.ui.widget
 import android.content.Context
 import android.content.res.ColorStateList
 import android.widget.FrameLayout
-import androidx.compose.ui.unit.dp
+import android.transition.Fade
 import io.legado.app.help.config.NgVisualSystem
 import io.legado.app.ui.design.components.compose.NgLiquidGlassDefaults
 import io.legado.app.ui.design.components.compose.NgMaterialRole
 import io.legado.app.ui.design.components.view.NgViewLiquidGlassBackdropView
 import android.graphics.Rect
 import android.os.Build
-import android.transition.Slide
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -540,10 +539,10 @@ class NgReadingActionPopup(
         setBackgroundDrawable(ColorDrawable(0x00000000))
         elevation = glassStyle.shadowElevation.value.dpToPx()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && themeSnapshot.motion.enabled) {
-            enterTransition = Slide(Gravity.END).apply {
+            enterTransition = Fade(Fade.IN).apply {
                 duration = themeSnapshot.motion.shortDurationMs.toLong()
             }
-            exitTransition = Slide(Gravity.END).apply {
+            exitTransition = Fade(Fade.OUT).apply {
                 duration = themeSnapshot.motion.shortDurationMs.toLong()
             }
         }
@@ -558,22 +557,6 @@ class NgReadingActionPopup(
         val root = anchor.rootView
         val page = root.findViewById<View>(R.id.read_view)
         val menu = contentView
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && page != null &&
-            menu is ScrollView && !io.legado.app.help.config.AppConfig.isEInkMode) {
-            // Keep the sampled page fixed while the menu scrolls in its own window.
-            menu.getChildAt(0)?.background?.mutate()?.alpha = 110
-            val glass = NgViewLiquidGlassBackdropView(anchor.context).apply {
-                renderer.sourceView = page
-                renderer.visualSystemOverride = NgVisualSystem.LIQUID_GLASS
-                renderer.role = NgMaterialRole.OVERLAY
-                renderer.specOverride = NgLiquidGlassDefaults.spec(NgMaterialRole.OVERLAY).copy(blurRadius = 14.dp)
-                renderer.cornerRadiusPx = CORNER_RADIUS_DP.dpToPx().toFloat()
-            }
-            contentView = FrameLayout(anchor.context).apply {
-                addView(glass, FrameLayout.LayoutParams(-1, -1))
-                addView(menu, FrameLayout.LayoutParams(-1, -2))
-            }
-        }
         val margin = marginDp.dpToPx()
         val rootLocation = IntArray(2)
         root.getLocationOnScreen(rootLocation)
@@ -593,6 +576,35 @@ class NgReadingActionPopup(
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
         height = contentView.measuredHeight.coerceAtMost(availableHeight)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && page != null &&
+            menu is ScrollView && !io.legado.app.help.config.AppConfig.isEInkMode) {
+            // Only the rows scroll. Keep the entire glass layer in final screen coordinates:
+            // a slide can record the page while the popup is still partly offscreen.
+            animationStyle = 0
+            val role = NgMaterialRole.TOP_NAVIGATION
+            val spec = NgLiquidGlassDefaults.spec(role)
+            val tint = menu.getChildAt(0).background?.mutate()?.apply {
+                alpha = (255 * spec.surfaceAlphaScale).roundToInt().coerceIn(0, 255)
+                (this as? GradientDrawable)?.setStroke(0, android.graphics.Color.TRANSPARENT)
+            }
+            menu.getChildAt(0).background = null
+            val glass = NgViewLiquidGlassBackdropView(anchor.context).apply {
+                renderer.sourceView = page
+                renderer.visualSystemOverride = NgVisualSystem.LIQUID_GLASS
+                renderer.role = role
+                renderer.specOverride = spec
+                renderer.cornerRadiusPx = CORNER_RADIUS_DP.dpToPx().toFloat()
+                foreground = tint
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            val viewport = FrameLayout(anchor.context)
+            viewport.addView(glass, FrameLayout.LayoutParams(width, height))
+            viewport.addView(menu, FrameLayout.LayoutParams(width, height))
+            viewport.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                glass.postInvalidateOnAnimation()
+            }
+            contentView = viewport
+        }
         val x = (rootRight - width - margin).coerceAtLeast(rootLeft + margin)
         val y = availableTop + ((availableHeight - height) / 2).coerceAtLeast(0)
         showAtLocation(root, Gravity.NO_GRAVITY, x, y)
@@ -633,6 +645,7 @@ class NgReadingActionPopup(
 
             addView(TextView(context).apply {
                 NgThemeRuntimeAssets.applyAppTypeface(context, this)
+                background = null
                 text = item.title ?: item.titleRes
                     .takeIf { it != 0 }
                     ?.let(context::getString)
