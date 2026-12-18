@@ -45,6 +45,7 @@ import io.legado.app.help.config.resolveBookshelfSwipe
 import io.legado.app.help.config.FloatingBottomBarConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.NgThemeNavigationIcons
+import io.legado.app.help.config.BottomIconStore
 import io.legado.app.help.config.NgThemeRuntimeAssets
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.storage.Backup
@@ -238,6 +239,7 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
 
     override fun onResume() {
         super.onResume()
+        updateFloatingBottomMenu()
         updateBottomNavigationStyle()
     }
 
@@ -664,8 +666,31 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
         val themedHomeIcon = themedIcons?.home(this@MainActivity)
         val themedIconSizeDp = if (themedIcons == null) 24 else 40
         updateStandardBottomNavigationIcons(themedIcons)
+        val keys = mapOf(idHome to "home", idBookshelf to "bookshelf", idExplore to "discovery",
+            idRss to "rss", idMy to "my")
+        val custom = keys.mapNotNull { (id, key) ->
+            val item = bottomNavigationView.menu.findItem(getMenuItemId(id)) ?: return@mapNotNull null
+            BottomIconStore.navigation(this@MainActivity, key, AppConfig.isNightTheme) {
+                item.icon?.mutate()?.apply {
+                    if (themedIcons == null) setTintList(defaultBottomNavigationIconTint)
+                }
+            }?.let { id to it }
+        }.toMap()
+        if (custom.isNotEmpty()) {
+            bottomNavigationView.itemIconTintList = null
+            keys.keys.forEach { id ->
+                val item = bottomNavigationView.menu.findItem(getMenuItemId(id)) ?: return@forEach
+                val replacement = custom[id]
+                if (replacement != null) item.icon = replacement
+                else if (themedIcons == null) {
+                    item.icon = item.icon?.constantState?.newDrawable(resources)?.mutate()?.apply {
+                        setTintList(defaultBottomNavigationIconTint)
+                    }
+                }
+            }
+        }
         val items = (0 until bottomMenuCount).map { position ->
-            when (realPositions[position]) {
+            val baseItem = when (realPositions[position]) {
                 idHome -> NgFloatingTabItem(
                     iconRes = R.drawable.ic_bottom_home_e,
                     selectedIconRes = R.drawable.ic_bottom_home_s,
@@ -712,6 +737,9 @@ class MainActivity : VMBaseActivity<ActivityMainBinding, MainViewModel>(),
                     contentDescription = getString(R.string.my)
                 )
             }
+            custom[realPositions[position]]?.let {
+                baseItem.copy(iconDrawable = it, tintIcon = false, scaleIconToFit = true)
+            } ?: baseItem
         }
         floatingBottomNavigation.setItems(
             items = items,

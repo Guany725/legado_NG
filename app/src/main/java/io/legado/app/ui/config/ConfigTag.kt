@@ -17,6 +17,7 @@ object ConfigTag {
     const val THEME_COLOR_CONFIG = "themeColorConfig"
     const val THEME_MANAGER = "themeManager"
     const val BACKUP_CONFIG = "backupConfig"
+    const val BOTTOM_ICONS = "bottomIcons"
     const val COVER_CONFIG = "coverConfig"
 
 }

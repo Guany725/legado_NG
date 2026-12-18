@@ -34,4 +34,25 @@ class CoverAlbumManagerFragmentTest {
             compose.onNodeWithText(activity.getString(R.string.album_name)).assertIsDisplayed()
         }
     }
+
+    @Test fun bottomIconsOpenAndSwitchPages() {
+        Robolectric.buildActivity(FragmentActivity::class.java).setup().use { controller ->
+            val activity = controller.get()
+            activity.supportFragmentManager.beginTransaction()
+                .replace(android.R.id.content, BottomIconsFragment()).commitNow()
+            compose.onNodeWithText("阅读页").performClick()
+            compose.onNodeWithText(activity.getString(R.string.chapter_list)).assertIsDisplayed()
+            compose.onNodeWithText("图标包").performClick()
+            compose.onNodeWithText("新建图标包").assertIsDisplayed()
+        }
+    }
+
+    @Test fun archiveAndRedIconKeys() {
+        val store = io.legado.app.help.config.BottomIconStore
+        org.junit.Assert.assertEquals("bookshelf_selected", store.externalKey("icons/bookshelf_selected.png"))
+        org.junit.Assert.assertEquals("my_normal", store.externalKey("settings_unselected.svg"))
+        org.junit.Assert.assertEquals("discovery_selected", store.externalKey("featureActive.png"))
+        org.junit.Assert.assertEquals("rss_normal", store.externalKey("subscription.png"))
+        org.junit.Assert.assertNull(store.externalKey("unknown.png"))
+    }
 }

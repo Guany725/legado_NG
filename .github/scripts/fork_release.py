@@ -123,7 +123,7 @@ def publish():
     tag = state["fork_tag"]
     body = Path(os.environ["RUNNER_TEMP"]) / "fork-release-notes.md"
     body.write_text(
-        "阅读NG 精简版，支持手动编辑 TXT 目录、搜索正文添加章节及批量添加封面，关闭 AI 和宠物功能。\n\n"
+        "阅读NG 精简版，新增设置 → 外观 → 底栏图标。可分别修改首页普通、选中状态和阅读页按键，支持日夜图标包导入导出。\n\n"
         f"上游：[{state['upstream_tag']}](https://github.com/{UPSTREAM}/releases/tag/{state['upstream_tag']})\n\n"
         f"上游提交：`{state['upstream_sha']}`\n\n"
         "包名独立，可与官方版并存。首次迁移请使用备份恢复。\n"

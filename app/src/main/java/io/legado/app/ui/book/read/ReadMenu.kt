@@ -39,6 +39,7 @@ import io.legado.app.databinding.ViewReadMenuBinding
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ReadBottomTool
+import io.legado.app.help.config.BottomIconStore
 import io.legado.app.help.config.ReadBottomToolbarSettings
 import io.legado.app.help.config.ReadFloatingTool
 import io.legado.app.help.config.ReadFloatingToolSettings
@@ -242,23 +243,14 @@ class ReadMenu @JvmOverloads constructor(
         }
         tvPre.setTextColor(textColor)
         tvNext.setTextColor(textColor)
-        ivCatalog.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvCatalog.setTextColor(textColor)
-        ivReadAloud.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvReadAloud.setTextColor(textColor)
-        ivFont.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvFont.setTextColor(textColor)
-        ivSetting.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvSetting.setTextColor(textColor)
-        ivPageTurning.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvPageTurning.setTextColor(textColor)
-        ivAutoPage.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvAutoPage.setTextColor(textColor)
-        ivContent.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvContent.setTextColor(textColor)
-        ivFloating.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvFloating.setTextColor(textColor)
-        ivReadCharacters.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
         tvReadCharacters.setTextColor(textColor)
         if (AppConfig.showReadTitleBarAddition) {
             titleBarAddition.visible()
@@ -469,7 +461,35 @@ class ReadMenu @JvmOverloads constructor(
         binding.setChapterProgressVisible(AppConfig.readMenuShowChapterProgress)
     }
 
+    private fun applyToolIcon(tool: ReadBottomTool, view: android.widget.ImageView) {
+        val stop = tool == ReadBottomTool.SCROLL && floatingAutoPage
+        val custom = if (stop) null else BottomIconStore.bitmap(context,
+            BottomIconStore.slot(ReadBookConfig.isNightTheme, "read_" + tool.key))
+        if (custom != null) {
+            view.clearColorFilter()
+            view.setImageBitmap(custom)
+        } else {
+            view.setImageResource(when {
+                stop -> R.drawable.ic_auto_page_stop
+                tool == ReadBottomTool.CHARACTERS -> R.drawable.ic_read_menu_characters
+                else -> tool.iconRes
+            })
+            view.setColorFilter(textColor, PorterDuff.Mode.SRC_IN)
+        }
+    }
+
     private fun refreshBottomToolbar() {
+        binding.run {
+            applyToolIcon(ReadBottomTool.CATALOG, ivCatalog)
+            applyToolIcon(ReadBottomTool.READ_ALOUD, ivReadAloud)
+            applyToolIcon(ReadBottomTool.INTERFACE, ivFont)
+            applyToolIcon(ReadBottomTool.MORE, ivSetting)
+            applyToolIcon(ReadBottomTool.PAGE_TURNING, ivPageTurning)
+            applyToolIcon(ReadBottomTool.SCROLL, ivAutoPage)
+            applyToolIcon(ReadBottomTool.CONTENT, ivContent)
+            applyToolIcon(ReadBottomTool.FLOATING, ivFloating)
+            applyToolIcon(ReadBottomTool.CHARACTERS, ivReadCharacters)
+        }
         val rows = ReadBottomToolbarSettings.visibleRows(
             hidden = ReadBottomToolbarSettings.hiddenTools(context),
             order = ReadBottomToolbarSettings.order(context),
@@ -895,9 +915,7 @@ class ReadMenu @JvmOverloads constructor(
 
     fun setAutoPage(autoPage: Boolean) {
         floatingAutoPage = autoPage
-        binding.ivAutoPage.setImageResource(
-            if (autoPage) R.drawable.ic_auto_page_stop else R.drawable.ic_auto_page
-        )
+        applyToolIcon(ReadBottomTool.SCROLL, binding.ivAutoPage)
         val description = context.getString(
             if (autoPage) R.string.auto_next_page_stop else R.string.auto_next_page
         )

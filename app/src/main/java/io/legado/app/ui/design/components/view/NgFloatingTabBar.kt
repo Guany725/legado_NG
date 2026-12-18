@@ -307,6 +307,7 @@ class NgFloatingTabBar @JvmOverloads constructor(
                 icon.scaleX = iconScale
                 icon.scaleY = iconScale
                 if (content.iconDrawable != null) {
+                    icon.isSelected = selected
                     icon.setImageDrawable(content.iconDrawable.newDrawable())
                 } else {
                     val iconRes = if (selected) {

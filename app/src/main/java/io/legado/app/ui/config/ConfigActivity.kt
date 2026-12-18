@@ -78,6 +78,7 @@ class ConfigActivity : VMBaseActivity<ActivityConfigBinding, ConfigViewModel>() 
             ConfigTag.DEFAULT_TTS_VOICE_CONFIG -> replaceFragment<DefaultTtsVoiceConfigFragment>(configTag)
             ConfigTag.THEME_MANAGER -> replaceFragment<ThemeManagerFragment>(configTag)
             ConfigTag.BACKUP_CONFIG -> replaceFragment<BackupConfigFragment>(configTag)
+            ConfigTag.BOTTOM_ICONS -> replaceFragment<BottomIconsFragment>(configTag)
             ConfigTag.COVER_CONFIG -> replaceFragment<CoverConfigFragment>(configTag)
             else -> finish()
         }
@@ -131,6 +132,7 @@ class ConfigActivity : VMBaseActivity<ActivityConfigBinding, ConfigViewModel>() 
             is SettingsMenuFragment,
             is CoverConfigFragment,
             is CoverAlbumManagerFragment,
+            is BottomIconsFragment,
             is GeneralConfigFragment,
             is StorageConfigFragment,
             is AdvancedConfigFragment,

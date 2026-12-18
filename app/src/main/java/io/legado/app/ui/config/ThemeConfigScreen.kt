@@ -280,6 +280,19 @@ internal fun ThemeConfigScreen(
             }
         }
 
+        if (showAppearance) {
+            Spacer(Modifier.height(20.dp))
+            NgSettingsSectionLabel("底栏图标")
+            NgCompactSettingsGroup {
+                listOf("首页底栏" to "普通与选中图标", "阅读页底栏" to "正文菜单按键", "图标包" to "新建、切换、导入与导出").forEachIndexed { index, row ->
+                    if (index > 0) NgCompactSettingsDivider()
+                    NgCompactSettingsItem(title = row.first, summary = row.second, onClick = {
+                        context.startActivity(android.content.Intent(context, ConfigActivity::class.java)
+                            .putExtra("configTag", ConfigTag.BOTTOM_ICONS).putExtra("iconPage", index))
+                    })
+                }
+            }
+        }
         if (showInterface) NgSettingsGroup {
             if (showInterface) {
                 NgExpandableSettingsItem(
