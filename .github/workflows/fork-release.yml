@@ -17,13 +17,13 @@ permissions:
 
 concurrency:
   group: fork-release
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   release:
     if: github.repository == 'Guany725/legado_NG' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 65
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -63,7 +63,8 @@ jobs:
       - name: Install build tools used for signature verification
         if: steps.candidate.outputs.changed == 'true'
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
-      - name: Test and build the candidate
+      - name: Run release checks and Android unit tests
+        timeout-minutes: 25
         if: steps.candidate.outputs.changed == 'true'
         env:
           ORG_GRADLE_PROJECT_RELEASE_STORE_FILE: ${{ runner.temp }}/fork-signing.p12
@@ -75,8 +76,23 @@ jobs:
         run: |
           python3 .github/scripts/test_fork_release.py
           chmod +x gradlew
-          ./gradlew '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' -PFORK_FOCUSED_TESTS :app:verifyNgDesignSystem :app:testAppDebugUnitTest --tests '*NgCoverAlbumStoreTest' --tests '*AppUpdateReleaseTest' --tests '*NgContentThemePackageTest' --tests '*NgThemeDrawerPackageTest' --tests '*CoverAlbumManagerFragmentTest' --tests '*TxtTocEditorTest' --stacktrace
-          ./gradlew '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' :app:assembleAppRelease -PUPDATE_CHANNEL=official --stacktrace
+          ./gradlew --console=plain --max-workers=2 --no-daemon '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' -PFORK_FOCUSED_TESTS :app:verifyNgDesignSystem :app:testAppDebugUnitTest --tests '*NgCoverAlbumStoreTest' --tests '*AppUpdateReleaseTest' --tests '*NgContentThemePackageTest' --tests '*NgThemeDrawerPackageTest' --tests '*CoverAlbumManagerFragmentTest' --tests '*TxtTocEditorTest' --stacktrace
+      - name: Assemble release APK
+        timeout-minutes: 30
+        if: steps.candidate.outputs.changed == 'true'
+        env:
+          ORG_GRADLE_PROJECT_RELEASE_STORE_FILE: ${{ runner.temp }}/fork-signing.p12
+          ORG_GRADLE_PROJECT_RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_FORK_VERSION_NAME: ${{ steps.candidate.outputs.version }}
+          ORG_GRADLE_PROJECT_FORK_VERSION_CODE: ${{ steps.candidate.outputs.version_code }}
+        run: |
+          ./gradlew --console=plain --max-workers=2 --no-daemon '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' :app:assembleAppRelease -PUPDATE_CHANNEL=official --stacktrace
+      - name: Verify signed APK
+        timeout-minutes: 3
+        if: steps.candidate.outputs.changed == 'true'
+        run: |
           mkdir -p apk
           mapfile -t files < <(find app/build/outputs/apk/app/release -name '*.apk')
           [ "${#files[@]}" -eq 1 ]
