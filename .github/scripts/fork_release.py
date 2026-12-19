@@ -132,7 +132,7 @@ def publish():
     tag = state["fork_tag"]
     body = Path(os.environ["RUNNER_TEMP"]) / "fork-release-notes.md"
     body.write_text(
-        "阅读NG 精简版，起效的替换按本书显示全部适用规则，直接预览原文 → 替换文本，支持按书拖动排序。\n\n"
+        "阅读NG 精简版，起效的替换分为专有和全局两页，默认打开专有，支持左右滑动和页内拖动排序。\n\n"
         f"上游：[{state['upstream_tag']}](https://github.com/{UPSTREAM}/releases/tag/{state['upstream_tag']})\n\n"
         f"上游提交：`{state['upstream_sha']}`\n\n"
         "包名独立，可与官方版并存。首次迁移请使用备份恢复。\n"

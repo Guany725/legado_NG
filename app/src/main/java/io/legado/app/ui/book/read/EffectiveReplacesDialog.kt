@@ -19,6 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import io.legado.app.ui.design.components.compose.NgFloatingTabBar
+import io.legado.app.ui.design.components.compose.NgFloatingTabSpec
 import androidx.lifecycle.lifecycleScope
 import io.legado.app.help.book.ContentProcessor
 import kotlinx.coroutines.Dispatchers
@@ -184,7 +190,17 @@ class EffectiveReplacesDialog : DialogFragment(), ReplaceRuleEditDialog.Callback
         val start = effectiveItems.indexOfFirst { it.key == from && !it.isChineseConverter }
         val end = effectiveItems.indexOfFirst { it.key == to && !it.isChineseConverter }
         if (start < 0 || end < 0 || start == end) return
-        effectiveItems = effectiveItems.toMutableList().apply { add(end, removeAt(start)) }
+        // Reorder only this tab's slots, preserving the other tab's execution positions.
+        val dedicated = effectiveItems[start].dedicated
+        val slots = effectiveItems.indices.filter {
+            !effectiveItems[it].isChineseConverter && effectiveItems[it].dedicated == dedicated
+        }
+        if (end !in slots) return
+        val group = slots.map { effectiveItems[it] }.toMutableList()
+        group.add(slots.indexOf(end), group.removeAt(slots.indexOf(start)))
+        effectiveItems = effectiveItems.toMutableList().apply {
+            slots.forEachIndexed { index, slot -> this[slot] = group[index] }
+        }
         pendingOrder = true
     }
 
@@ -237,7 +253,9 @@ private data class EffectiveReplaceItem(
     val key: String,
     val rule: ReplaceRule,
     val isChineseConverter: Boolean = false,
-)
+) {
+    val dedicated: Boolean get() = !isChineseConverter && !rule.scope.isNullOrBlank()
+}
 
 @Composable
 private fun EffectiveReplacesPanel(
@@ -251,7 +269,12 @@ private fun EffectiveReplacesPanel(
     onItemClick: (EffectiveReplaceItem) -> Unit,
     onRemove: (EffectiveReplaceItem) -> Unit,
 ) {
-    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.72f).dp
+    val pager = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val scope = rememberCoroutineScope()
+    val dedicated = items.filter { it.dedicated }
+    val global = items.filterNot { it.dedicated }
+    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.56f).dp
+    val listHeight = (maxOf(dedicated.size, global.size).coerceIn(3, 12) * 64).dp.coerceAtMost(maxListHeight)
     ReadConfigDialogSurface(
         contentPadding = PaddingValues(
             start = 14.dp,
@@ -261,60 +284,74 @@ private fun EffectiveReplacesPanel(
         ),
     ) {
         ReadConfigDialogTitle(title)
-        if (items.isEmpty()) {
-            Text(
-                text = emptyLabel,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, top = 18.dp, end = 12.dp, bottom = 8.dp),
-                color = Color(NgTheme.colors.onSurfaceVariant),
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-            )
-            return@ReadConfigDialogSurface
-        }
-        val listState = rememberLazyListState()
-        val reorder = rememberReorderableLazyListState(listState) { from, to ->
-            onMove(from.key, to.key)
-        }
+        NgFloatingTabBar(
+            items = listOf(
+                NgFloatingTabSpec(text = "专有 · ${dedicated.size}"),
+                NgFloatingTabSpec(text = "全局 · ${global.size}"),
+            ),
+            selectedIndex = pager.currentPage,
+            onTabSelected = { index -> scope.launch { pager.animateScrollToPage(index) } },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        )
         Text(
-            text = if (enabledForBook) "本书适用的规则 · 长按左侧拖动，顺序仅对本书生效"
+            text = if (enabledForBook) "长按左侧拖动，顺序仅对本书生效"
                 else "本书已关闭替换，以下规则将在开启后生效",
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             color = Color(NgTheme.colors.onSurfaceVariant), fontSize = 12.sp,
         )
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp)
-                .heightIn(max = maxListHeight),
-        ) {
-            itemsIndexed(
-                items = items,
-                key = { _, item -> item.key },
-            ) { index, item ->
-                ReorderableItem(state = reorder, key = item.key, enabled = !item.isChineseConverter) { _ ->
-                    EffectiveReplaceRow(
-                        item = item,
-                        handle = if (item.isChineseConverter) null else Modifier.longPressDraggableHandle(
-                            onDragStopped = { onDrop() },
-                        ),
-                        disableLabel = disableLabel,
-                        onClick = { onItemClick(item) },
-                        onRemove = { onRemove(item) },
+        HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().height(listHeight)) { page ->
+            val visible = if (page == 0) dedicated else global
+            if (visible.isEmpty()) {
+                Box(Modifier.fillMaxWidth().fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = when {
+                            items.isEmpty() -> emptyLabel
+                            page == 0 -> "本书暂无专有规则"
+                            else -> "暂无适用于本书的全局规则"
+                        },
+                        color = Color(NgTheme.colors.onSurfaceVariant),
+                        fontSize = 14.sp, textAlign = TextAlign.Center,
                     )
                 }
-                if (index < items.lastIndex) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .height(0.8.dp)
-                            .background(
-                                Color(NgTheme.colors.onSurface).copy(alpha = 0.12f)
+                return@HorizontalPager
+            }
+            val listState = rememberLazyListState()
+            val reorder = rememberReorderableLazyListState(listState) { from, to ->
+                onMove(from.key, to.key)
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .fillMaxHeight(),
+            ) {
+                itemsIndexed(
+                    items = visible,
+                    key = { _, item -> item.key },
+                ) { index, item ->
+                    ReorderableItem(state = reorder, key = item.key, enabled = !item.isChineseConverter) { _ ->
+                        EffectiveReplaceRow(
+                            item = item,
+                            handle = if (item.isChineseConverter) null else Modifier.longPressDraggableHandle(
+                                onDragStopped = { onDrop() },
                             ),
-                    )
+                            disableLabel = disableLabel,
+                            onClick = { onItemClick(item) },
+                            onRemove = { onRemove(item) },
+                        )
+                    }
+                    if (index < visible.lastIndex) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .height(0.8.dp)
+                                .background(
+                                    Color(NgTheme.colors.onSurface).copy(alpha = 0.12f)
+                                ),
+                        )
+                    }
                 }
             }
         }
