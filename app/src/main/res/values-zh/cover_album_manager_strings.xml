@@ -7,11 +7,11 @@
     <string name="album_import">导入图集</string>
     <string name="album_export">导出图集</string>
     <string name="album_name">图集名称</string>
-    <string name="album_rename">重命名</string>
+    <string name="fork_cover_album_rename">重命名</string>
     <string name="album_use">使用此图集</string>
     <string name="album_in_use">使用中</string>
     <string name="album_back">返回图集列表</string>
-    <string name="album_empty">还没有图集，点击新建或导入。</string>
+    <string name="fork_cover_album_empty">还没有图集，点击新建或导入。</string>
     <string name="album_no_images">此模式还没有图片。</string>
     <string name="album_add_images">多选添加图片</string>
     <string name="album_optimize">压缩新图片（长边不超过 1600 像素）</string>

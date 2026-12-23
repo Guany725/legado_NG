@@ -154,7 +154,7 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
                             }
                             Text(stringResource(R.string.album_manager_hint), style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
-                            if (library.albums.isEmpty()) Text(stringResource(R.string.album_empty), modifier = Modifier.padding(vertical = 24.dp))
+                            if (library.albums.isEmpty()) Text(stringResource(R.string.fork_cover_album_empty), modifier = Modifier.padding(vertical = 24.dp))
                         }
                         items(library.albums, key = { it.id }) { entry ->
                             val active = library.selectedAlbumId == entry.id
@@ -186,7 +186,7 @@ class CoverAlbumManagerFragment : BaseFragment(R.layout.fragment_cover_config), 
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         TextButton(enabled = !busy, onClick = { runOperation { NgCoverAlbumStore.select(ctx, album.id) } }) { Text(stringResource(R.string.album_use)) }
-                                        TextButton(enabled = !busy, onClick = { editingId = album.id; editName = album.name }) { Text(stringResource(R.string.album_rename)) }
+                                        TextButton(enabled = !busy, onClick = { editingId = album.id; editName = album.name }) { Text(stringResource(R.string.fork_cover_album_rename)) }
                                         TextButton(enabled = !busy, onClick = { pendingId = album.id; exportPicker.launch("cover-album-${System.currentTimeMillis()}.zip") }) { Text(stringResource(R.string.album_export)) }
                                     }
                                     HorizontalDivider()

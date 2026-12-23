@@ -7,11 +7,11 @@
     <string name="album_import">Import ZIP</string>
     <string name="album_export">Export ZIP</string>
     <string name="album_name">Album name</string>
-    <string name="album_rename">Rename</string>
+    <string name="fork_cover_album_rename">Rename</string>
     <string name="album_use">Use this album</string>
     <string name="album_in_use">Selected</string>
     <string name="album_back">All albums</string>
-    <string name="album_empty">No albums yet. Create one or import a ZIP.</string>
+    <string name="fork_cover_album_empty">No albums yet. Create one or import a ZIP.</string>
     <string name="album_no_images">No pictures in this appearance.</string>
     <string name="album_add_images">Add pictures</string>
     <string name="album_optimize">Optimize new images (long edge up to 1600 px)</string>
