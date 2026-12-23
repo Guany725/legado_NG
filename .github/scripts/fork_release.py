@@ -59,6 +59,7 @@ def merge_release(sha, base):
     command("git", "restore", "--source=" + base, "--staged", "--worktree", "--", ".github/workflows")
     conflicts = command("git", "diff", "--name-only", "--diff-filter=U")
     if conflicts:
+        print("Merge conflicts:", conflicts, flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
             stream.write("## Upstream merge needs attention\n\nNo branch or release was updated.\n\n```\n" + conflicts + "\n```\n")
         command("git", "merge", "--abort")
