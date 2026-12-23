@@ -76,7 +76,7 @@ jobs:
         run: |
           python3 .github/scripts/test_fork_release.py
           chmod +x gradlew
-          ./gradlew --console=plain --max-workers=2 --no-daemon '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' -PFORK_FOCUSED_TESTS :app:verifyNgDesignSystem :app:testAppDebugUnitTest --tests '*NgCoverAlbumStoreTest' --tests '*AppUpdateReleaseTest' --tests '*NgContentThemePackageTest' --tests '*NgThemeDrawerPackageTest' --tests '*CoverAlbumManagerFragmentTest' --tests '*TxtTocEditorTest' --stacktrace
+          ./gradlew --console=plain --max-workers=2 --no-daemon -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx8g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' -PFORK_FOCUSED_TESTS :app:verifyNgDesignSystem :app:testAppDebugUnitTest --tests '*NgCoverAlbumStoreTest' --tests '*AppUpdateReleaseTest' --tests '*NgContentThemePackageTest' --tests '*NgThemeDrawerPackageTest' --tests '*CoverAlbumManagerFragmentTest' --tests '*TxtTocEditorTest' --stacktrace
       - name: Assemble release APK
         timeout-minutes: 30
         if: steps.candidate.outputs.changed == 'true'
@@ -88,7 +88,7 @@ jobs:
           ORG_GRADLE_PROJECT_FORK_VERSION_NAME: ${{ steps.candidate.outputs.version }}
           ORG_GRADLE_PROJECT_FORK_VERSION_CODE: ${{ steps.candidate.outputs.version_code }}
         run: |
-          ./gradlew --console=plain --max-workers=2 --no-daemon '-Dorg.gradle.jvmargs=-Xmx6g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' :app:assembleAppRelease -PUPDATE_CHANNEL=official --stacktrace
+          ./gradlew --console=plain --max-workers=2 --no-daemon -Pkotlin.compiler.execution.strategy=in-process '-Dorg.gradle.jvmargs=-Xmx8g -XX:+UseParallelGC -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8' :app:assembleAppRelease -PUPDATE_CHANNEL=official --stacktrace
       - name: Verify signed APK
         timeout-minutes: 3
         if: steps.candidate.outputs.changed == 'true'
