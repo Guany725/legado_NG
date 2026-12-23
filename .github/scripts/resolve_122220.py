@@ -49,7 +49,7 @@ def resolve(i, source):
     if i == 7:
         text = text.replace("ContentProcessor.get(book.name, book.origin)", "ContentProcessor.get(book)")
     if i == 11:
-        text = text.replace("import androidx.compose.ui.text.style.TextOverflow", "import androidx.compose.ui.text.style.TextAlign\nimport androidx.compose.ui.text.font.FontWeight\nimport androidx.compose.ui.text.style.TextOverflow")
+        text = text.replace("import androidx.compose.ui.text.style.TextOverflow", "import androidx.compose.foundation.layout.Column\nimport androidx.compose.ui.text.style.TextAlign\nimport androidx.compose.ui.text.font.FontWeight\nimport androidx.compose.ui.text.style.TextOverflow")
     if i == 14:
         text = re.sub(r"(?s)                    chooseRule = \{.*?\n                    \},", "                    chooseRule = { bookTocRuleAction(book)?.invoke() },", text)
     if i == 24:
