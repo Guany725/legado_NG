@@ -58,6 +58,10 @@ def merge_release(sha, base):
             raise
     command("git", "restore", "--source=" + base, "--staged", "--worktree", "--", ".github/workflows")
     conflicts = command("git", "diff", "--name-only", "--diff-filter=U")
+    if conflicts and sha == "f228a507076cdcadc87b1bd14c2f0de9cd1dd20e":
+        import resolve_122220
+        resolve_122220.apply(conflicts)
+        conflicts = command("git", "diff", "--name-only", "--diff-filter=U")
     if conflicts:
         print("Merge conflicts:", conflicts, flush=True)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
@@ -133,7 +137,7 @@ def publish():
     tag = state["fork_tag"]
     body = Path(os.environ["RUNNER_TEMP"]) / "fork-release-notes.md"
     body.write_text(
-        "阅读NG 精简版，起效的替换分为专有和全局两页，默认打开专有，支持左右滑动和页内拖动排序。\n\n"
+        "阅读NG 精简版，同步上游稳定版，保留图集、手动目录、底栏图标和按书替换排序。\n\n"
         f"上游：[{state['upstream_tag']}](https://github.com/{UPSTREAM}/releases/tag/{state['upstream_tag']})\n\n"
         f"上游提交：`{state['upstream_sha']}`\n\n"
         "包名独立，可与官方版并存。首次迁移请使用备份恢复。\n"
