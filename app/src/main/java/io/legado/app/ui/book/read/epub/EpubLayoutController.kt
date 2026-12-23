@@ -12,7 +12,14 @@ import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.Bookmark
 import io.legado.app.data.appDb
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.ReaderSceneDraft
+import io.legado.app.help.book.ReaderSceneIllustrations
+import io.legado.app.help.book.ReaderScenePreferences
+import io.legado.app.ui.book.read.readerSceneGap
+import io.legado.app.ui.book.read.readerScenePalette
+import io.legado.app.help.book.SceneDraftAction
 import io.legado.app.help.book.isEpub
+import io.legado.app.help.config.FullLineUnderlineStyle
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ReadCharacterMarkSettings
 import io.legado.app.help.font.SYSTEM_DEFAULT_FONT
@@ -22,6 +29,7 @@ import io.legado.app.model.ReadBook
 import io.legado.app.service.BaseReadAloudService
 import io.legado.app.ui.book.read.CharacterNameMarks
 import io.legado.app.ui.book.read.page.entities.TextChapter
+import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.ContentTextView
 import io.legado.app.ui.book.read.page.provider.ChapterProvider
 import io.legado.app.ui.book.read.page.provider.ReadNoteMarkerStyle
@@ -58,7 +66,7 @@ import java.io.IOException
 internal class EpubLayoutController(
     private val host: FrameLayout,
     private val blankTap: (Float, Float) -> Unit,
-    private val chapterTurn: (Int) -> Unit,
+    private val chapterTurn: (Int) -> Boolean,
     private val reportPage: (Int, Int, Boolean) -> Unit,
     private val requestViewport: (Boolean) -> Unit,
     private val reportError: (String) -> Unit,
@@ -72,6 +80,8 @@ internal class EpubLayoutController(
     private val animationsEnabled: () -> Boolean,
     private val autoPaging: () -> Boolean = { false },
     private val isScroll: () -> Boolean,
+    private val manualScroll: () -> Unit,
+    private val scrollAloudLine: () -> TextLine?,
     private val scrollAnimationStart: () -> Unit,
     private val scrollAnimationStop: () -> Unit,
     private val publisherStyle: () -> Boolean,
@@ -82,6 +92,8 @@ internal class EpubLayoutController(
     private val highlightClick: (Bookmark, Float, Float, Float) -> Unit,
     private val characterClick: (Long) -> Unit,
     private val imageLongPress: (Float, Float, String) -> Unit = { _, _, _ -> },
+    private val sceneDraftAction: (String, SceneDraftAction) -> Unit = { _, _ -> },
+    private val savedScenePreview: (ReaderSceneIllustrations.Saved) -> Unit = {},
     private val openingPreparation: () -> EpubOpeningPreparation? = { null },
     private val openingPreview: () -> EpubOpeningPreview? = { null },
 ) : Closeable, ReaderSelectionSource {
@@ -134,6 +146,26 @@ internal class EpubLayoutController(
         get() = characterMarkSettings.underlineStyle != null || characterMarkSettings.opensPortrait
     private data class SearchSelection(val chapter: TextChapter, val from: Int, val to: Int, var needsSeek: Boolean)
     private var pendingSearchSelection: SearchSelection? = null
+    private data class SceneIllustrationLocation(
+        val chapter: TextChapter,
+        val imageId: String,
+        val onUnavailable: () -> Unit,
+    )
+    private var pendingSceneIllustration: SceneIllustrationLocation? = null
+    private class SceneDraftFollow(
+        val draft: ReaderSceneDraft,
+        val viewport: ReadBook.ProgressSyncToken,
+        val chapterIndex: Int,
+        val spineIndex: Int,
+        val location: EpubResourceLink,
+        val page: Int,
+        var position: Int,
+    ) {
+        fun isOrigin(document: EpubPreparedContent.Document?) = document != null &&
+            document.chapter.chapter.index == chapterIndex && document.location == location && document.spineIndex == spineIndex
+    }
+    private var pendingSceneDraftFollow: SceneDraftFollow? = null
+    private var sceneDraftInspection: SceneDraftFollow? = null
     private var requestedPosition = 0
     private var reportedPosition = -1
     private var contentGeneration = 0L
@@ -181,7 +213,12 @@ internal class EpubLayoutController(
     private var preparationWorking = false
     private var anticipatedPage: Int? = null
     private var lastDirection = 1
-    private class TurnRequest(val direction: Int, receivedAt: Long, val sequence: Long) {
+    private class TurnRequest(
+        val direction: Int,
+        receivedAt: Long,
+        val sequence: Long,
+        val selectionDrag: EpubSelectionDrag? = null,
+    ) {
         val timing = EpubStartupTiming("turn", receivedAt)
         var waiting = false
     }
@@ -248,6 +285,7 @@ internal class EpubLayoutController(
         }
         renderFailed = false
         if (value != null && pendingSearchSelection?.chapter !== value) pendingSearchSelection = null
+        if (value != null && pendingSceneIllustration?.chapter !== value) pendingSceneIllustration = null
         active = true
         // Progress repaints of this same chapter must not seek back while a
         // manual turn is waiting to commit. A new book/chapter still binds normally.
@@ -353,7 +391,7 @@ internal class EpubLayoutController(
         surface?.hasPendingScroll != true && activeInteraction == null && pendingInteractions.isEmpty() &&
         neighboringChapters().any {
             it.isCompleted && preparedChapters[it.chapter.index]?.chapter !== it && failedNeighbors[it.chapter.index] !== it &&
-                (it.sourceParagraphs.sumOf { paragraph -> paragraph.length.toLong() } <= 1_000_000 ||
+                (isSceneDraftChapter(it) || it.sourceParagraphs.sumOf { paragraph -> paragraph.length.toLong() } <= 1_000_000 ||
                     isScroll() || autoPaging() || options().optBoolean("fixed"))
         }
 
@@ -396,6 +434,7 @@ internal class EpubLayoutController(
                 val location = state.optJSONObject(if (state.has("readingIndex")) "readingLocation" else "location")
                 val offset = location?.optInt("textOffset", -1)
                     ?.takeIf { it >= 0 } ?: documents.getOrNull(documentIndex)?.first
+                val previousPosition = position()
                 if (offset != null) {
                     reportedPosition = offset
                     requestedPosition = speechFollowPosition ?: offset
@@ -423,6 +462,8 @@ internal class EpubLayoutController(
                 syncAloudHighlight()
                 speechFollowPosition?.let(::followReadAloud)
                 applySearchSelection()
+                applySceneIllustration()
+                checkSceneDraftFollow(state, previousPosition)
                 val drag = selectionDrag
                 if (drag?.awaitingViewport == true) {
                     selectionNavigationTimeout?.let(host::removeCallbacks)
@@ -459,6 +500,13 @@ internal class EpubLayoutController(
                     if (result?.optBoolean("retainedChapterBlank") == true) timing.mark("chapter-blank-retained")
                     timing.mark(if (result == null) "hit-cancelled" else if (result.optBoolean("nativeBlank")) "hit-ready native-blank" else "hit-ready")
                     if (result == null) return@interactReady
+                    val draftId = result.optString("sceneDraft")
+                    if (draftId.isNotEmpty()) {
+                        SceneDraftAction.entries.firstOrNull {
+                            it.name == result.optString("sceneAction")
+                        }?.let { sceneDraftAction(draftId, it) }
+                        return@interactReady
+                    }
                     if (result.optBoolean("handled")) { clearFrames(); scheduleWarm(); return@interactReady }
                     if (result.optBoolean("dismissed")) { clearSelection(); return@interactReady }
                     val highlight = textHighlights.firstOrNull { it.time.toString() == result.optString("highlight") }
@@ -503,6 +551,7 @@ internal class EpubLayoutController(
                 val horizontal = state?.optString("scrollAxis") == "x"
                 if (state?.optBoolean("scrolled") == true &&
                     (horizontal || kotlin.math.abs(dy) >= kotlin.math.abs(dx))) {
+                    if (dx != 0f || dy != 0f) manualScroll()
                     next.scroll(css(if (horizontal) dx * state.optInt("scrollSign", 1) else dy))
                     true
                 } else false
@@ -559,6 +608,7 @@ internal class EpubLayoutController(
     }
 
     private fun followLink(link: EpubResourceLink) {
+        cancelSceneDraftFollow()
         stopFollowingReadAloud()
         val request = ++linkRequest
         val exact = documents.indexOfFirst { it.location.path == link.path && it.location.fragment == link.fragment }
@@ -621,6 +671,7 @@ internal class EpubLayoutController(
             return true
         }
         if ((loading || preparedContent == null) && chapterTurnTarget == null) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) cancelSceneDraftFollow()
             traceIgnoredTouch(event, "not-ready")
             return true
         }
@@ -678,6 +729,7 @@ internal class EpubLayoutController(
 
     private fun failRendering(message: String, rendererGone: Boolean = false) {
         if (closed || renderFailed) return
+        cancelSceneDraftFollow()
         contentSlot.clear()
         contentJob?.cancel()
         renderFailed = true
@@ -810,7 +862,7 @@ internal class EpubLayoutController(
                 do {
                     if (closed || mine != contentGeneration || current !== textChapter) return@launch
                     val candidates = neighboringChapters().filter { it.isCompleted &&
-                        (window || it.sourceParagraphs.sumOf { paragraph -> paragraph.length.toLong() } <= 1_000_000) }
+                        (window || isSceneDraftChapter(it) || it.sourceParagraphs.sumOf { paragraph -> paragraph.length.toLong() } <= 1_000_000) }
                     candidates.forEach { candidate ->
                         currentCoroutineContext().ensureActive()
                         if (loaded[candidate.chapter.index]?.chapter !== candidate && failed[candidate.chapter.index] !== candidate) {
@@ -876,7 +928,15 @@ internal class EpubLayoutController(
                 preparedChapters = retainedSelectionChapters(previous) + loaded
                 failedNeighbors = failed
                 documents = loaded.values.sortedBy { it.chapter.chapter.index }.flatMap { it.documents }
-                documentIndex = documents.indexOf(if (openAtEnd) content.documents.last() else content.documents[content.documentAt(requestedPosition)])
+                // Adding the target file can retain the exact source page, including a page
+                // whose leading illustration has no corresponding source text offset.
+                val sceneOrigin = displayed.takeIf {
+                    val follow = pendingSceneDraftFollow
+                    retained != null && follow != null && follow.isOrigin(displayed) && follow.position == position() &&
+                        follow.page == view?.readyState?.optInt("pageIndex", -1) && ReadBook.isProgressSyncCurrent(follow.viewport)
+                }
+                documentIndex = documents.indexOf(sceneOrigin ?: if (openAtEnd) content.documents.last()
+                    else content.documents[content.documentAt(requestedPosition)])
                 val pending = pendingChapterLink?.takeIf { it.first == current.chapter.index }
                 val linked = pending?.second?.let { link -> documents.indexOfFirst {
                     it.chapter.chapter.index == current.chapter.index && it.location.path == link.path
@@ -884,7 +944,7 @@ internal class EpubLayoutController(
                 if (pending != null) pendingChapterLink = null
                 if (linked >= 0) { openAtEnd = false; documentIndex = linked; openDocument(fragment = pending?.second?.fragment) }
                 else if (openAtEnd) { openAtEnd = false; openDocument(last = true) }
-                else openDocument(offset = requestedPosition, retainWindowPosition = retainWindowPosition)
+                else openDocument(offset = requestedPosition.takeIf { sceneOrigin == null }, retainWindowPosition = retainWindowPosition)
                 refresh?.mark("window-submitted")
                 val record = content.cacheRecord
                 if (record != null) {
@@ -1007,6 +1067,7 @@ internal class EpubLayoutController(
         val document = documents[documentIndex]
         val item = publication.spine.getOrNull(document.spineIndex)
         val metrics = host.resources.displayMetrics
+        val underlineStyle = ReadBookConfig.fullLineUnderlineStyle
         val reader = JSONObject()
             .put("color", String.format("#%06X", ReadBookConfig.textColor and 0xffffff))
             .put("fontSize", ChapterProvider.contentPaint.textSize / metrics.density)
@@ -1047,8 +1108,20 @@ internal class EpubLayoutController(
                     ReadBookConfig.titleSegScaling * ChapterProvider.titleLineSpacingExtra / metrics.density)
                 .put("top", ReadBookConfig.titleTopSpacing).put("bottom", ReadBookConfig.titleBottomSpacing))
         val fixed = item?.let { publication.layoutFor(it) == EpubLayout.FIXED } ?: false
+        val scenePalette = readerScenePalette()
+        val scenePreferences = ReaderScenePreferences.load(document.chapter.chapter.bookUrl)
         val value = JSONObject().put("fixed", fixed)
             .put("ngHighlightNight", ReadBookConfig.isNightTheme)
+            .put("sceneAppearance", JSONObject()
+                .put("heightFraction", scenePreferences.heightFraction)
+                .put("hideSaved", scenePreferences.hideSavedInText)
+                .put("animateDots", !AppConfig.isEInkMode)
+                .put("gap", readerSceneGap(ChapterProvider.contentPaintTextHeight *
+                    ReadBookConfig.paragraphSpacing / 10f) / metrics.density)
+                .put("background", EpubCharStyles.cssColor(scenePalette.background))
+                .put("text", EpubCharStyles.cssColor(scenePalette.text))
+                .put("dots", EpubCharStyles.cssColor(scenePalette.dots))
+                .put("error", EpubCharStyles.cssColor(scenePalette.error)))
             // PageView owns decorations for both per-book and global reading styles.
             .put("ngNativePageDecorations", boundBook?.let {
                 it.bookUrl == ReadBook.book?.bookUrl
@@ -1058,7 +1131,8 @@ internal class EpubLayoutController(
                 .put("width", ReadBookConfig.underlineHeight / metrics.density)
                 .put("offset", ReadBookConfig.underlinePadding - 10)
                 .put("extend", ReadBookConfig.underlineExtend)
-                .put("dash", if (ReadBookConfig.dottedLine && !AppConfig.isEInkMode) JSONArray()
+                .put("wavy", underlineStyle == FullLineUnderlineStyle.WAVY)
+                .put("dash", if (underlineStyle == FullLineUnderlineStyle.DASHED && !AppConfig.isEInkMode) JSONArray()
                     .put(ReadBookConfig.dottedBase / metrics.density).put(ReadBookConfig.dottedRatio / metrics.density)
                     else JSONObject.NULL) else JSONObject.NULL)
             .put("features", JSONObject(EpubLayoutPreferences.read(boundBook?.bookUrl)))
@@ -1160,12 +1234,17 @@ internal class EpubLayoutController(
         val current = textChapter ?: return
         val view = surface ?: return
         if (view.state == null) return
-        val line = if (BaseReadAloudService.isPlay())
-            current.getPageByReadPos(position())?.lines?.firstOrNull { it.isReadAloud } else null
-        val paragraph = line?.let { active -> current.paragraphs.firstOrNull { it.num == active.paragraphNum } }
+        val scrolling = isScroll() && !autoPaging()
+        val line = when {
+            !BaseReadAloudService.isPlay() -> null
+            scrolling -> scrollAloudLine()
+            else -> current.getPageByReadPos(position())?.lines?.firstOrNull { it.isReadAloud }
+        }
+        val speaking = if (scrolling) line?.textPage?.textChapter ?: current else current
+        val paragraph = line?.let { active -> speaking.paragraphs.firstOrNull { it.num == active.paragraphNum } }
         val ranges = JSONArray()
         documents.forEachIndexed { index, document ->
-            if (paragraph != null && document.chapter === current) {
+            if (paragraph != null && document.chapter === speaking) {
                 val from = maxOf(document.first, paragraph.chapterPosition)
                 val to = minOf(document.last, paragraph.chapterPosition + paragraph.text.length)
                 if (to > from) ranges.put(JSONObject().put("index", index).put("from", from).put("to", to)
@@ -1305,6 +1384,7 @@ internal class EpubLayoutController(
     }
 
     fun jump(offset: Int, reason: String = "external") {
+        cancelSceneDraftFollow()
         if (io.legado.app.BuildConfig.DEBUG) android.util.Log.d("EpubAloudTrace", "jump reason=$reason " +
             "chapter=${chapter?.index} document=$documentIndex offset=$offset position=${position()} " +
             "reported=$reportedPosition requested=$requestedPosition following=$speechFollowPosition " +
@@ -1366,6 +1446,21 @@ internal class EpubLayoutController(
             host.post { continueTurns() }
             if (mine != selectionRevision || selectionDrag !== drag) return@consume
             drag.inFlight = false
+            if (initial && result != null) {
+                val draftId = result.optString("sceneDraft")
+                if (draftId.isNotEmpty()) {
+                    stopSelectionDrag()
+                    sceneDraftAction(draftId, SceneDraftAction.PREVIEW)
+                    return@consume
+                }
+                val imageId = result.optString("sceneImage")
+                if (imageId.isNotEmpty()) {
+                    val document = documents.getOrNull(result.optInt("index", documentIndex))
+                    stopSelectionDrag()
+                    document?.sceneImages?.get(imageId)?.let(savedScenePreview)
+                    return@consume
+                }
+            }
             if (initial && result?.isNull("image") == false) {
                 view.resolve(result.getString("image"))?.let {
                     imageLongPress(x + view.left, y + view.top, it.path)
@@ -1408,7 +1503,6 @@ internal class EpubLayoutController(
     private fun selectionProjection(): JSONObject? {
         val drag = selectionDrag ?: return null
         val anchor = selectionAnchor ?: return null
-        if (isScroll()) return null
         val anchors = JSONArray()
         documents.forEachIndexed { index, document ->
             val fixed = when {
@@ -1417,10 +1511,12 @@ internal class EpubLayoutController(
                 else -> anchor.second.coerceIn(document.first, document.last)
             }
             anchors.put(JSONObject().put("index", index).put("anchor", fixed)
+                .put("chapter", document.chapter.chapter.index)
                 .put("from", document.first).put("to", document.last))
         }
         return JSONObject().put("x", css(drag.x)).put("y", css(drag.y))
             .put("pointerRevision", drag.pointerRevision).put("anchors", anchors)
+            .put("anchorChapter", anchor.first).put("anchorOffset", anchor.second)
     }
 
     private fun scheduleSelectionEdge(drag: EpubSelectionDrag) {
@@ -1434,7 +1530,7 @@ internal class EpubLayoutController(
             else if (!drag.inFlight && !drag.awaitingViewport) scheduleSelectionEdge(drag)
         }
         selectionEdgeTask = task
-        host.postDelayed(task, 80)
+        host.postOnAnimation(task)
     }
 
     private fun advanceSelectionViewport(drag: EpubSelectionDrag) {
@@ -1442,24 +1538,26 @@ internal class EpubLayoutController(
         val state = view.readyState ?: return
         if (selectionDrag !== drag || selection == null || loading || state.optString("mode") == "FIXED") return
         val direction = drag.edge
-        drag.didAdvance(android.os.SystemClock.uptimeMillis(), if (state.optBoolean("scrolled")) 80L else 350L)
+        val now = android.os.SystemClock.uptimeMillis()
+        val scrolled = state.optBoolean("scrolled")
+        drag.didAdvance(now, continuous = scrolled)
         drag.awaitingViewport = true
         selectionRevision++
         pendingSelectionHit = null
-        clearFrames()
-        val scrolled = state.optBoolean("scrolled")
         val atBoundary = if (scrolled) state.optBoolean(if (direction > 0) "atEnd" else "atStart")
             else state.optInt("pageIndex") + direction !in 0 until state.optInt("pageCount")
+        if (scrolled) manualScroll()
+        if (!scrolled) clearFrames(keepPreparedDocument = true)
         if (!atBoundary) {
             if (scrolled) {
-                view.scroll(32f * direction)
-                // scroll publishes through the same onReady/token handshake as ordinary dragging.
-            } else view.move(state.optInt("pageIndex") + direction, preserveSelection = true,
-                selectionProjection = selectionProjection())
+                view.scroll(drag.scrollDistance(now), selectionProjection())
+            } else enqueueSelectionTurn(drag, direction)
         } else {
             val target = if (scrolled) (if (direction > 0) documents.size else -1) else documentIndex + direction
             val document = documents.getOrNull(target)
-            if (document != null) {
+            if (document != null && !scrolled) {
+                enqueueSelectionTurn(drag, direction)
+            } else if (document != null) {
                 view.move(0, JSONObject().put("index", target)
                     .put("textOffset", if (direction > 0) document.first else document.last), preserveSelection = true,
                     selectionProjection = selectionProjection())
@@ -1481,6 +1579,11 @@ internal class EpubLayoutController(
             selectionNavigationTimeout = timeout
             host.postDelayed(timeout, 25_000)
         }
+    }
+
+    private fun enqueueSelectionTurn(drag: EpubSelectionDrag, direction: Int) {
+        pendingTurns.add(TurnRequest(direction, android.os.SystemClock.elapsedRealtime(), ++inputSequence, drag))
+        continueTurns()
     }
 
     /** Only mappings still needed by the active range/anchor survive a window replacement. */
@@ -1525,19 +1628,24 @@ internal class EpubLayoutController(
         val forward = point.first > anchor.first || point.first == anchor.first && point.second >= anchor.second
         val from = if (forward) anchor else point
         val to = if (forward) point else anchor
-        val chapters = (from.first..to.first).map { preparedChapters[it] ?: return }
-        val text = chapters.joinToString("") { content ->
-            val index = content.chapter.chapter.index
-            content.mapped.text.substring(if (index == from.first) from.second else 0,
-                if (index == to.first) to.second else content.mapped.text.length)
+        val previous = selection
+        if (previous == null || previous.chapterIndex != from.first || previous.chapterPosition != from.second ||
+            previous.endChapterIndex != to.first || previous.endChapterPosition != to.second
+        ) {
+            val chapters = (from.first..to.first).map { preparedChapters[it] ?: return }
+            val text = chapters.joinToString("") { content ->
+                val index = content.chapter.chapter.index
+                content.mapped.text.substring(if (index == from.first) from.second else 0,
+                    if (index == to.first) to.second else content.mapped.text.length)
+            }
+            if (text.isEmpty()) return
+            selection = ReaderSelection(from.first, from.second, chapters.first().chapter.title, text, to.first, to.second)
+            releaseSelectionChapters()
         }
-        if (text.isEmpty()) return
-        selection = ReaderSelection(from.first, from.second, chapters.first().chapter.title, text, to.first, to.second)
-        releaseSelectionChapters()
         if (geometry == null) renderSelection() else {
             surface?.let { view -> geometry.put("leftPx", view.left).put("topPx", view.top) }
             selectionChanged(geometry, false)
-            clearFrames()
+            if (!isScroll()) clearFrames(keepPreparedDocument = true)
         }
     }
 
@@ -1562,7 +1670,7 @@ internal class EpubLayoutController(
                 selectionChanged(geometry, finished)
             }
         }
-        clearFrames()
+        if (!isScroll()) clearFrames(keepPreparedDocument = true)
     }
 
     fun finishSelectionDrag() {
@@ -1571,12 +1679,124 @@ internal class EpubLayoutController(
             selectionEdgeTask?.let(host::removeCallbacks)
             selectionEdgeTask = null
             drag.finish()
+            if (pendingTurns.peek()?.selectionDrag === drag && activeTurn?.selectionDrag !== drag) continueTurns()
             if (!drag.inFlight && !drag.awaitingViewport && !drag.finalHit) completeSelectionDrag(drag)
             else requestSelectionHit(drag)
         } else if (selectionHandleActive) {
             stopSelectionDrag()
             selectionFinished = true
             renderSelection()
+        }
+    }
+
+    fun revealSceneIllustration(chapter: TextChapter, imageId: String, onUnavailable: () -> Unit) {
+        if (closed || renderFailed) return onUnavailable()
+        cancelSceneDraftFollow()
+        pendingSceneIllustration = SceneIllustrationLocation(chapter, imageId, onUnavailable)
+        applySceneIllustration()
+    }
+
+    fun followNewSceneDraft(draft: ReaderSceneDraft, viewport: ReadBook.ProgressSyncToken) {
+        val state = surface?.readyState ?: return
+        if (state.optBoolean("scrolled") || state.optString("mode") == "FIXED" || !canFollowSceneDraft()) return
+        val origin = documents.getOrNull(documentIndex) ?: return
+        val chapterIndex = ReadBook.durChapterIndex
+        val page = state.optInt("pageIndex", -1)
+        if (origin.chapter.chapter.index != chapterIndex || page < 0) return
+        pendingSceneDraftFollow = SceneDraftFollow(draft, viewport, chapterIndex, origin.spineIndex, origin.location, page, position())
+    }
+
+    fun cancelSceneDraftFollow() {
+        pendingSceneDraftFollow = null
+        if (sceneDraftInspection != null) cancelPreparation()
+    }
+
+    private fun isSceneDraftChapter(chapter: TextChapter): Boolean = pendingSceneDraftFollow?.draft?.chapter?.let {
+        it.index == chapter.chapter.index && it.bookUrl == chapter.chapter.bookUrl && it.url == chapter.chapter.url
+    } == true
+
+    private fun canFollowSceneDraft(): Boolean = !loading && !turning && !committing && !isScroll() && !autoPaging() &&
+        !pageTextMeasuring && chapterTurnTarget == null && pendingTurns.peek() == null && gestures?.isActive != true &&
+        activeInteraction == null && pendingInteractions.isEmpty() && selection == null && selectionDrag == null && host.isShown
+
+    private fun checkSceneDraftFollow(state: JSONObject, previousPosition: Int) {
+        val request = pendingSceneDraftFollow ?: return
+        val view = surface ?: return
+        if (view.readyState !== state) return
+        val page = state.optInt("pageIndex", -1)
+        if (!ReadBook.isProgressSyncCurrent(request.viewport) || ReadBook.durChapterIndex != request.chapterIndex ||
+            previousPosition != request.position || !request.isOrigin(documents.getOrNull(documentIndex)) ||
+            page < 0 || request.draft.frame == null) {
+            cancelSceneDraftFollow()
+            return
+        }
+        // Window reconciliation may republish the same page with a normalized text offset.
+        val reflowedPosition = position()
+        request.position = reflowedPosition
+        val targetIndex = documents.indexOfFirst { document -> document.sceneDrafts.any { it === request.draft } }
+        if (targetIndex < 0) return
+        val targetPage = if (targetIndex == documentIndex || page == request.page)
+            epubSceneDraftNextPage(documentIndex, page, state.optInt("pageCount"), targetIndex) else null
+        if (targetPage == null || !canFollowSceneDraft()) {
+            cancelSceneDraftFollow()
+            return
+        }
+        val query = JSONObject().put("action", "sceneDraftPage").put("id", request.draft.id)
+        val complete: (JSONObject?) -> Unit = result@ { result ->
+            if (pendingSceneDraftFollow !== request) return@result
+            cancelSceneDraftFollow()
+            if (result?.optInt("page", -1) == targetPage && surface === view && view.readyState === state &&
+                canFollowSceneDraft() && ReadBook.isProgressSyncCurrent(request.viewport) &&
+                ReadBook.durChapterIndex == request.chapterIndex && position() == reflowedPosition && request.draft.frame != null) {
+                turn(1)
+            }
+        }
+        if (targetIndex == documentIndex) view.interact(query, complete)
+        else inspectNextSceneDraft(request, targetIndex, view, query, complete)
+    }
+
+    private fun inspectNextSceneDraft(request: SceneDraftFollow, targetIndex: Int, view: EpubLayoutSurface,
+                                      query: JSONObject, complete: (JSONObject?) -> Unit) {
+        if (sceneDraftInspection === request) return
+        val target = documents[targetIndex]
+        val origin = documentIndex
+        documentIndex = targetIndex
+        val configuration = try { options().put("page", 0) } finally { documentIndex = origin }
+        if (configuration.optBoolean("fixed") || view.width <= 0 || view.height <= 0) return complete(null)
+        cancelPreparation()
+        val chrome = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) null else nativeFrame()
+        try {
+            sceneDraftInspection = request
+            preparationWorking = true
+            preparer(view, chrome).inspectPage(chrome, target.location, configuration, query) { result ->
+                if (sceneDraftInspection !== request) return@inspectPage
+                sceneDraftInspection = null
+                preparationWorking = false
+                complete(result?.takeIf { it.optInt("index", -1) == targetIndex })
+                scheduleWarm()
+            }
+        } catch (_: Exception) {
+            complete(null)
+        } finally { chrome?.recycle() }
+    }
+
+    private fun applySceneIllustration() {
+        val (chapter, imageId, onUnavailable) = pendingSceneIllustration ?: return
+        val view = surface ?: return
+        if (loading || preparedContent?.chapter !== chapter || view.state == null) return
+        pendingSceneIllustration = null
+        if (ReaderScenePreferences.load(chapter.chapter.bookUrl).hideSavedInText) return onUnavailable()
+        val index = documents.indexOfFirst { it.chapter === chapter && it.sceneImages.containsKey(imageId) }
+        if (index < 0) return onUnavailable()
+        val fragment = "ng-scene-$imageId"
+        stopFollowingReadAloud()
+        stopScroll()
+        cancelTurn()
+        if (index != documentIndex) {
+            documentIndex = index
+            openDocument(fragment = fragment)
+        } else {
+            view.move(0, JSONObject().put("index", index), reason = "scene-illustration", fragment = fragment)
         }
     }
 
@@ -1729,10 +1949,11 @@ internal class EpubLayoutController(
             val configuration = options().put("page", 0)
             documentIndex = previousIndex
             val chrome = nativeFrame()
-            preparer(view, chrome).measurePageBounds(chrome, documents[missing].location, configuration) { result ->
-                if (!valid()) return@measurePageBounds
+            val query = JSONObject().put("action", "pageBounds").put("index", missing)
+            preparer(view, chrome).inspectPage(chrome, documents[missing].location, configuration, query) { result ->
+                if (!valid()) return@inspectPage
                 collect(result)
-                if (missing !in bounds) { cancelTurn(); reportError("EPUB 页面范围尚未就绪"); return@measurePageBounds }
+                if (missing !in bounds) { cancelTurn(); reportError("EPUB 页面范围尚未就绪"); return@inspectPage }
                 next()
             }
             chrome.recycle()
@@ -1742,6 +1963,14 @@ internal class EpubLayoutController(
         }
     }
     internal fun highlightChapter(index: Int): TextChapter? = preparedChapters[index]?.chapter
+    internal fun refreshSceneDrafts() {
+        surface?.refreshSceneDrafts()
+        clearFrames(keepPreparedDocument = sceneDraftInspection != null)
+        scheduleWarm()
+    }
+
+    internal fun supportsSceneIllustration(): Boolean =
+        surface?.readyState?.let { it.optString("mode") != "FIXED" } == true
 
     override fun highlightSelection() = selection
     override fun bookmarkSelection(): ReaderSelection? {
@@ -1919,8 +2148,10 @@ internal class EpubLayoutController(
         when {
             request != null -> {
                 // This existing bounded projection must not depend on the pixel producer getting ahead.
-                if (request.direction == lastDirection && animationsEnabled() && recordAnimationFrames() && !isScroll()) prepareNeighbor()
-                if (reconcileQueuedWindow(request)) return
+                if (request.selectionDrag == null) {
+                    if (request.direction == lastDirection && animationsEnabled() && recordAnimationFrames() && !isScroll()) prepareNeighbor()
+                    if (reconcileQueuedWindow(request)) return
+                }
                 var started = false
                 pendingTurns.startNext { started = startTurn(it); started }
                 // A blocked producer has not changed the displayed viewport. Resolve later
@@ -2048,6 +2279,7 @@ internal class EpubLayoutController(
         warmWatchdog.cancel()
         preparationEpoch++
         preparationWorking = false
+        sceneDraftInspection = null
         warmingPage = null
         borrowedFrames.forEach { it.close() }
         borrowedFrames = emptyList()
@@ -2112,6 +2344,7 @@ internal class EpubLayoutController(
         return EpubPreparedTurn(host.context, snapshot!!.publicationSession,
             width, height, viewport, hardwareFrames, nativeBackground,
             onError = failure@ { error ->
+                if (sceneDraftInspection != null) pendingSceneDraftFollow = null
                 if (warmingPage != null && turning) {
                     cancelPreparation(releaseHost = true)
                     return@failure
@@ -2302,6 +2535,7 @@ internal class EpubLayoutController(
     }
 
     fun turn(direction: Int) {
+        cancelSceneDraftFollow()
         if (inputTicket != null) {
             stopSelectionDrag()
             gestures?.cancelForQueuedTap()
@@ -2322,9 +2556,18 @@ internal class EpubLayoutController(
     /** False leaves this exact request at the head; it must never be re-enqueued. */
     private fun startTurn(request: TurnRequest): Boolean {
         val direction = request.direction
+        val selectionTurn = request.selectionDrag
+        if (selectionTurn != null && (selectionTurn !== selectionDrag || !selectionTurn.pressed)) {
+            if (selectionTurn === selectionDrag) {
+                selectionTurn.awaitingViewport = false
+                requestSelectionHit(selectionTurn)
+            }
+            return true
+        }
         val currentSurface = surface ?: return false
         val state = currentSurface.readyState ?: return false
         if (isScroll() && state.optBoolean("scrolled")) {
+            manualScroll()
             if (state.optBoolean(if (direction > 0) "atEnd" else "atStart")) {
                 openAtEnd = direction < 0
                 turnChapter(direction, request.timing)
@@ -2371,9 +2614,13 @@ internal class EpubLayoutController(
         val current = surface ?: return false
         if (current.width <= 0 || current.height <= 0) return false
         val originalIndex = documentIndex
-        val beforeFrame = if (frameDocument == originalIndex) frames[state.optInt("pageIndex")] else null
+        val beforeFrame = if (selectionTurn == null && frameDocument == originalIndex) frames[state.optInt("pageIndex")] else null
         val afterKey = if (targetDocument == originalIndex) index else if (direction > 0) -1 else -2
-        val afterFrame = if (frameDocument == originalIndex) frames[afterKey] else null
+        val afterFrame = if (selectionTurn == null && frameDocument == originalIndex) frames[afterKey] else null
+        fun moveToPage() {
+            current.move(index, preserveSelection = selectionTurn != null,
+                selectionProjection = if (selectionTurn != null) selectionProjection() else null)
+        }
         if (beforeFrame != null && afterFrame != null && preparationWorking && warmingPage != null)
             request.timing.mark("keep-inflight-warm")
         if (animationsEnabled() && (beforeFrame == null || afterFrame == null) && preparationWorking) {
@@ -2419,7 +2666,7 @@ internal class EpubLayoutController(
             turnPhase = "等待页面显示"
             committing = true
             documentIndex = targetDocument
-            if (targetDocument == originalIndex) current.move(index)
+            if (targetDocument == originalIndex) moveToPage()
             else openDocument(last = direction < 0)
             // Match the animated commit path: a subsequent UP belongs to this
             // requested viewport and must wait for its original ready/token checks.
@@ -2459,7 +2706,7 @@ internal class EpubLayoutController(
                     pendingTurnFrame = TurnFrameTarget(documents[targetDocument].payload.getString("key"), afterKey, afterFrame,
                         documents[originalIndex].payload.getString("key"), state.optInt("pageIndex"), beforeFrame)
                 animateAndMove(drawings, direction, documents[targetDocument].payload.getString("key") to afterFrame.pageIndex) {
-                    if (targetDocument == originalIndex) current.move(index)
+                    if (targetDocument == originalIndex) moveToPage()
                     else {
                         documentIndex = targetDocument
                         val document = documents[targetDocument]
@@ -2488,6 +2735,7 @@ internal class EpubLayoutController(
                 reportError("EPUB 页面状态尚未就绪，请重试翻页")
                 return@captureOptions
             }
+            if (selectionTurn != null) selectionProjection()?.let { beforeOptions.put("selectionProjection", it) }
             val chrome = if (recordedTurn) null else nativeFrame()
             preparationFrame = chrome
             turnPhase = "捕获翻页画面"
@@ -2559,7 +2807,7 @@ internal class EpubLayoutController(
                 turnTiming?.mark("animation-request")
                 awaitingAnimationDraw = true
                 if (targetDocument == originalIndex) animateAndMove(drawings, direction,
-                    documents[originalIndex].payload.getString("key") to newBody.pageIndex) { current.move(index) }
+                    documents[originalIndex].payload.getString("key") to newBody.pageIndex) { moveToPage() }
                 else {
                     turnPhase = "等待动画结束"
                     animate(drawings, direction, {}) {
@@ -2569,6 +2817,7 @@ internal class EpubLayoutController(
                             documentIndex = targetDocument
                             val document = documents[targetDocument]
                             current.content(to.path, document.html, document.payload, document.payloadJson)
+                            if (selectionTurn != null) selectionProjection()?.let { targetOptions.put("selectionProjection", it) }
                             current.open(to, targetOptions)
                             committedTapToken = current.requestedToken
                             committedTapTarget = document.payload.getString("key") to newBody.pageIndex
@@ -2685,7 +2934,8 @@ internal class EpubLayoutController(
 
     fun scrollAutoPage(amount: Float) {
         if (!readyForAutoPage()) return
-        if (surface?.state?.optBoolean("atEnd") == true) turn(1) else surface?.scroll(css(amount))
+        if (surface?.state?.optBoolean("atEnd") == true) turn(1)
+        else if (amount > 0f) surface?.scroll(css(amount), autoFrame = true)
     }
 
     fun cancelAutoPage() { if (autoPaging()) return; cancelTurn() }
@@ -2701,12 +2951,17 @@ internal class EpubLayoutController(
         chapterTurnTarget = target?.takeIf { it in 0 until (boundBook?.totalChapterNum ?: 0) }
         chapterTiming = timing
         timing?.mark("chapter-request")
-        chapterTurn(direction)
+        if (!chapterTurn(direction)) {
+            // 浏览的相邻章尚未排好，不能等待一个不会到来的切章回调。
+            chapterTurnTarget = null
+            openAtEnd = false
+        }
         // At the book boundary there is no layout-ready callback to resume the queue.
         if (chapterTurnTarget == null) host.post { continueTurns() }
     }
 
     private fun cancelTurn(keepChapterTurn: Boolean = false) {
+        val cancelledDrag = activeTurn?.selectionDrag
         turnHandoff.cancel()
         pageTextRequest++
         pageTextMeasuring = false
@@ -2735,11 +2990,17 @@ internal class EpubLayoutController(
         pendingAnimation?.close()
         pendingAnimation = null
         finishAnimation()
+        if (cancelledDrag != null && cancelledDrag === selectionDrag) {
+            cancelledDrag.awaitingViewport = false
+            cancelledDrag.updateEdge(0, android.os.SystemClock.uptimeMillis())
+            if (cancelledDrag.pressed) renderSelection() else completeSelectionDrag(cancelledDrag)
+        }
     }
 
     private fun css(px: Float) = px / host.resources.displayMetrics.density
 
     private fun releasePublication() {
+        cancelSceneDraftFollow()
         stopSelectionDrag()
         contentJob?.cancel()
         contentJob = null
@@ -2791,6 +3052,7 @@ internal class EpubLayoutController(
         selection = null
         pendingSearchSelection = null
         textHighlights = emptyList()
+        pendingSceneIllustration = null
         readerFontBytes = null
         readerFontPath = ""
         titleFontBytes = null

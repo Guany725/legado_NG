@@ -20,6 +20,8 @@ import io.legado.app.data.entities.Book
 import io.legado.app.help.book.isEpub
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.help.book.BookContent
+import io.legado.app.help.ai.AiPurifyChapterPatch
+import io.legado.app.help.ai.AiPurifyChapterSlice
 import io.legado.app.help.book.ContentPositionMap
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.getBookSource
@@ -37,6 +39,11 @@ import io.legado.app.ui.book.read.page.entities.TextChapter
 import io.legado.app.ui.book.read.page.entities.TextLine
 import io.legado.app.ui.book.read.page.entities.TextPage
 import io.legado.app.ui.book.read.page.entities.column.ImageColumn
+import io.legado.app.ui.book.read.page.entities.column.SceneIllustrationColumn
+import io.legado.app.help.book.ReaderSceneDrafts
+import io.legado.app.help.book.ReaderScenePreferences
+import io.legado.app.ui.book.read.readerSceneGap
+import io.legado.app.help.book.ReaderSceneIllustrations
 import io.legado.app.ui.book.read.page.entities.column.TextColumn
 import io.legado.app.utils.dpToPx
 import io.legado.app.utils.fastSum
@@ -171,6 +178,7 @@ class TextChapterLayout(
     private lateinit var highlightPositions: NativeHighlightPositionMap.Builder
     private lateinit var highlightParagraphs: List<HighlightParagraph>
     private var highlightDisplayLength = 0
+    private var highlightBodyStart: Int? = null
     private val job: Coroutine<*>
 
     var exception: Throwable? = null
@@ -218,7 +226,8 @@ class TextChapterLayout(
         textPage.textChapter = textChapter
         textPage.upLinesPosition()
         textPage.upRenderHeight()
-        textChapter.highlightPositionMap = highlightPositions.snapshot()
+        // A long title may publish a page before body layout has started.
+        textChapter.highlightPositionMap = highlightPositions.snapshot(highlightBodyStart ?: highlightDisplayLength)
         textPages.add(textPage)
         channel.trySend(textPage)
         try {
@@ -431,6 +440,7 @@ class TextChapterLayout(
             }
         }
 
+        highlightBodyStart = highlightDisplayLength
         val isTextImageStyle = imageStyle.equals(Book.imgStyleText, true)
 
         // Match only continuous plain text. Media/HTML keep their existing local layout and
@@ -456,6 +466,11 @@ class TextChapterLayout(
         val sb = StringBuffer()
         var isSetTypedImage = false
         var wordCount = 0
+        val scenePreferences = if (book.isEpub) ReaderScenePreferences() else ReaderScenePreferences.load(book.bookUrl)
+        val sceneHeight = scenePreferences.heightFraction
+        val illustrations = if (book.isEpub || scenePreferences.hideSavedInText) emptyMap()
+            else ReaderSceneIllustrations.load(bookChapter, contents)
+        val drafts = if (book.isEpub) emptyMap() else ReaderSceneDrafts.forChapter(bookChapter, contents)
         contents.forEachIndexed { contentIndex, content ->
             sourceParagraphIndex++
             val paragraphPositions = highlightParagraphs[contentIndex]
@@ -653,6 +668,16 @@ class TextChapterLayout(
             if (highlightDisplayLength > paragraphDisplayStart) {
                 appendHighlightText("\n", paragraphPositions.end, paragraphPositions.end + 1)
             }
+            val draft = drafts[contentIndex]
+            val saved = illustrations[contentIndex]
+            if (draft != null) {
+                val (width, height) = draft.dimensions
+                insertIllustration(width, height, sceneHeight) { left, right -> SceneIllustrationColumn(left, right, draft) }
+            } else if (saved != null) {
+                insertIllustration(saved.image.width, saved.image.height, sceneHeight) { left, right ->
+                    ImageColumn(left, right, "").apply { sceneIllustration = saved }
+                }
+            }
         }
         val chapterWordCount = StringUtils.wordCountFormat(wordCount.toString())
         bookChapter.wordCount = chapterWordCount
@@ -672,6 +697,36 @@ class TextChapterLayout(
         onPageCompleted()
         onCompleted()
         startupTiming?.mark("completed")
+    }
+
+    private suspend fun insertIllustration(
+        imageWidth: Int,
+        imageHeight: Int,
+        heightFraction: Float,
+        column: (Float, Float) -> io.legado.app.ui.book.read.page.entities.column.BaseColumn,
+    ) {
+        val gap = readerSceneGap(contentPaintTextHeight * paragraphSpacing / 10f)
+        val maxHeight = visibleHeight * heightFraction - 2f * gap
+        val scale = minOf(visibleWidth.toFloat() / imageWidth, maxHeight / imageHeight)
+        if (scale <= 0f) return
+        val width = imageWidth * scale
+        val height = imageHeight * scale
+        fun gapAbove(): Float = pendingTextPage.lines.lastOrNull()?.let { line ->
+            (gap - (durY + paddingTop - line.lineBottom).coerceAtLeast(0f)).coerceAtLeast(0f)
+        } ?: 0f
+        prepareNextPageIfNeed(durY + gapAbove() + height)
+        durY += gapAbove()
+        val left = absStartX + (visibleWidth - width) / 2
+        val line = TextLine(isImage = true)
+        line.lineTop = durY + paddingTop
+        durY += height
+        line.lineBottom = durY + paddingTop
+        calcTextLinePosition(textPages, line, stringBuilder.length)
+        line.paragraphNum = 0
+        line.sourceParagraphIndex = -1
+        line.addColumn(column(left, left + width))
+        pendingTextPage.addLine(line)
+        durY += gap
     }
 
     /**
@@ -1595,6 +1650,28 @@ class TextChapterLayout(
                 absStartX = paddingLeft
             }
             durY = 0f
+        }
+    }
+
+    internal fun aiPurifySlices(from: Int?, to: Int?): List<AiPurifyChapterSlice> {
+        val map = textChapter.highlightPositionMap
+        if (!::highlightParagraphs.isInitialized) return emptyList()
+        val start = if (from == null) 0 else map.toCanonical(from) ?: return emptyList()
+        val end = if (to == null) map.canonicalText.length else map.toCanonical(to, end = true) ?: return emptyList()
+        return highlightParagraphs.mapIndexedNotNull { index, paragraph ->
+            val projection = paragraph.projection ?: return@mapIndexedNotNull null
+            val left = maxOf(start, paragraph.start)
+            val right = minOf(end, paragraph.end)
+            if (left >= right) return@mapIndexedNotNull null
+            val visible = AiPurifyChapterPatch.paragraph(projection.source)
+            if (visible.isEmpty()) return@mapIndexedNotNull null
+            val padding = projection.source.indexOf(visible)
+            val source = projection.sourceRange(left - paragraph.start, right - paragraph.start)
+            val selectedStart = (source.start - padding).coerceIn(0, visible.length)
+            val selectedEnd = (source.end - padding).coerceIn(0, visible.length)
+            if (selectedStart < selectedEnd) {
+                AiPurifyChapterSlice(index + 1, selectedStart, selectedEnd)
+            } else null
         }
     }
 

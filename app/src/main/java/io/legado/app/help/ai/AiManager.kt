@@ -33,25 +33,37 @@ object AiManager {
         messages: List<AiMessage>,
         params: AiTextParams = AiTextParams(temperature = AiConfig.temperature),
         providerId: String = AiProviderStore.activeProviderId(),
-        modelId: String? = null
+        modelId: String? = null,
+        reasoningChoice: String? = null,
     ): AiTextResult {
         val setting = AiProviderStore.provider(providerId) ?: error("AI provider not found: $providerId")
         val requestModel = modelId ?: setting.model
         check(setting.enabled) { "AI provider is disabled" }
         check(requestModel.isNotBlank()) { "AI model is empty" }
         val model = if (modelId != null || setting.usesAccountLogin()) {
-            checkNotNull(
-                setting.availableCatalogModel(requestModel)?.let { setting.effectiveModelCapabilities(it) }
-                    ?.takeIf { it.isTextChatModel() }
-            ) {
-                "Selected AI model is unavailable. Select a text model again."
-            }
+            setting.resolveTextModel(requestModel).requireModel().model
         } else {
             setting.models.firstOrNull { it.id == requestModel }?.let { setting.effectiveModelCapabilities(it) }
                 ?: AiModelRegistry.enrich(AiModel(requestModel))
         }
-        return textClient.generateText(setting, model, messages, params)
+        return generateText(AiTextModel(setting, model), messages, params, reasoningChoice)
     }
+
+    internal suspend fun generateText(
+        target: AiTextModel,
+        messages: List<AiMessage>,
+        params: AiTextParams,
+        reasoningChoice: String?,
+    ): AiTextResult {
+        val requestParams = reasoningChoice?.let { target.withReasoning(it, params) } ?: params
+        return textClient.generateText(target.provider, target.model, messages, requestParams)
+    }
+
+    internal suspend fun generateTextWithoutReasoning(
+        target: AiTextModel,
+        messages: List<AiMessage>,
+        params: AiTextParams,
+    ): AiTextResult = target.generateWithoutReasoning(textClient, messages, params)
 
     suspend fun listModels(providerId: String): List<AiModel> {
         val setting = AiProviderStore.provider(providerId) ?: error("AI provider not found: $providerId")
@@ -274,6 +286,7 @@ internal fun AiProviderSetting.withFetchedModels(models: List<AiModel>): AiProvi
         availableModelIds = if (availableModelSelectionInitialized) availableModelIds else mergedModels.map { it.id },
         availableModelSelectionInitialized = availableModelSelectionInitialized || models.isNotEmpty(),
         catalogRefreshRequired = false,
+        pendingCatalogKeyFingerprint = null,
         catalogLoaded = true,
         unlistedModelEdits = unlistedEdits.takeIf { it.isNotEmpty() },
     )

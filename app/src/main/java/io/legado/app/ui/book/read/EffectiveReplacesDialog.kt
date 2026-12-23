@@ -9,7 +9,6 @@ import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,8 +33,6 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,12 +48,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.activityViewModels
@@ -68,11 +65,15 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.config.ReadConfigDialogSurface
 import io.legado.app.ui.book.read.config.ReadConfigDialogTitle
+import io.legado.app.ui.design.components.compose.NG_ACTION_DIALOG_MARGIN_DP
+import io.legado.app.ui.design.components.compose.NgActionDialogWindow
+import io.legado.app.ui.design.components.compose.NgDialogBody
+import io.legado.app.ui.design.components.compose.NgSingleChoiceDialogContent
+import io.legado.app.ui.design.components.compose.NgSingleChoiceOption
 import io.legado.app.ui.design.theme.NgAppTheme
 import io.legado.app.ui.design.theme.NgTheme
 import io.legado.app.ui.replace.edit.ReplaceRuleEditDialog
 import io.legado.app.ui.widget.dialog.applyNgDialogWindow
-import io.legado.app.utils.setLayout
 import io.legado.app.utils.showDialogFragment
 
 /**
@@ -115,7 +116,9 @@ class EffectiveReplacesDialog : DialogFragment(), ReplaceRuleEditDialog.Callback
         targetUrl = ReadBook.book?.bookUrl
         refreshItems()
         val snapshot = ReadDrawerStyle.themeSnapshot(requireContext())
-        val chineseModes = resources.getStringArray(R.array.chinese_mode).toList()
+        val chineseModes = resources.getStringArray(R.array.chinese_mode).mapIndexed { index, label ->
+            NgSingleChoiceOption(label, index)
+        }
         (view as ComposeView).setContent {
             NgAppTheme(snapshot = snapshot, updateSystemBars = false) {
                 EffectiveReplacesPanel(
@@ -130,13 +133,15 @@ class EffectiveReplacesDialog : DialogFragment(), ReplaceRuleEditDialog.Callback
                     onRemove = ::removeItem,
                 )
                 if (showChineseConverterSelector) {
-                    ChineseConverterSelector(
-                        title = getString(R.string.chinese_converter),
-                        options = chineseModes,
-                        selectedIndex = AppConfig.chineseConverterType,
-                        onDismiss = { showChineseConverterSelector = false },
-                        onSelected = ::selectChineseConverter,
-                    )
+                    NgActionDialogWindow(onDismiss = { showChineseConverterSelector = false }) {
+                        NgSingleChoiceDialogContent(
+                            title = getString(R.string.chinese_converter),
+                            options = chineseModes,
+                            selectedValue = AppConfig.chineseConverterType,
+                            onSelected = ::selectChineseConverter,
+                            style = readFloatingGlassStyle(),
+                        )
+                    }
                 }
             }
         }
@@ -144,8 +149,7 @@ class EffectiveReplacesDialog : DialogFragment(), ReplaceRuleEditDialog.Callback
 
     override fun onStart() {
         super.onStart()
-        applyNgDialogWindow()
-        setLayout(0.9f, ViewGroup.LayoutParams.WRAP_CONTENT)
+        applyNgDialogWindow(marginDp = NG_ACTION_DIALOG_MARGIN_DP)
     }
 
     override fun onDismiss(dialog: DialogInterface) {
@@ -278,9 +282,9 @@ private fun EffectiveReplacesPanel(
     ReadConfigDialogSurface(
         contentPadding = PaddingValues(
             start = 14.dp,
-            top = 18.dp,
+            top = 20.dp,
             end = 14.dp,
-            bottom = 12.dp,
+            bottom = 16.dp,
         ),
     ) {
         ReadConfigDialogTitle(title)
@@ -436,78 +440,6 @@ private fun EffectiveReplaceRow(
                 modifier = Modifier.size(24.dp),
                 tint = Color(NgTheme.colors.onSurfaceVariant),
             )
-        }
-    }
-}
-
-@Composable
-private fun ChineseConverterSelector(
-    title: String,
-    options: List<String>,
-    selectedIndex: Int,
-    onDismiss: () -> Unit,
-    onSelected: (Int) -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        ReadConfigDialogSurface(
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
-        ) {
-            Text(
-                text = title,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                color = Color(NgTheme.colors.onSurface),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-            ) {
-                options.forEachIndexed { index, option ->
-                    val selected = index == selectedIndex
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (selected) {
-                                    Color(NgTheme.colors.primary).copy(alpha = 0.14f)
-                                } else {
-                                    Color.Transparent
-                                }
-                            )
-                            .clickable(
-                                role = Role.RadioButton,
-                                onClick = { onSelected(index) },
-                            )
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = option,
-                            modifier = Modifier.weight(1f),
-                            color = Color(
-                                if (selected) {
-                                    NgTheme.colors.secondary
-                                } else {
-                                    NgTheme.colors.onSurface
-                                }
-                            ),
-                            fontSize = 15.sp,
-                        )
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = Color(NgTheme.colors.primary),
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }

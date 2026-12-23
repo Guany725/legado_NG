@@ -11,12 +11,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.withResumed
 import io.legado.app.R
 import io.legado.app.help.ai.AiConfig
+import io.legado.app.help.ai.AiPurifyStore
+import io.legado.app.help.ai.generationFailureMessage
 import io.legado.app.help.ai.AiProviderStore
 import io.legado.app.model.ReadBook
 import io.legado.app.ui.book.read.config.AiPurifyChapterReviewDrawer
+import io.legado.app.ui.book.read.config.AiPurifyCompletedDrawer
 import io.legado.app.ui.book.read.config.AiPurifyDetailsDrawer
 import io.legado.app.ui.book.read.config.AiPurifyParagraphReviewDrawer
 import io.legado.app.ui.book.read.config.AiPurifyProgressDrawer
@@ -27,7 +29,6 @@ import io.legado.app.ui.book.read.config.AiPurifyRuleDetailsDrawer
 import io.legado.app.ui.book.read.config.AiPurifyRuleUi
 import io.legado.app.ui.book.read.config.AiPurifyRunUi
 import io.legado.app.ui.book.read.config.showReadComposeDialog
-import io.legado.app.ui.config.displayName
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers.IO
@@ -43,11 +44,11 @@ internal class ReaderAiPurifySession(
     private val options: AiPurifyRangeOptions?,
     private val selectedLength: Int,
     private val generate: suspend (range: IntRange?, onChapterLoaded: () -> Unit) -> AiPurifyResultUi,
+    private val onRecent: () -> Unit,
     private val onApplyError: (Exception) -> Unit,
     private val onFinished: (ReaderAiPurifySession) -> Unit,
 ) {
     private val chapter = options != null
-    private val matchBookSource = !ReadBook.bookSource?.bookSourceUrl.isNullOrBlank()
     private val title = activity.getString(
         if (chapter) R.string.ai_purify_chapter else R.string.ai_purify_paragraph_section,
     )
@@ -55,6 +56,7 @@ internal class ReaderAiPurifySession(
     private var details by mutableStateOf(false)
     private var activeRule by mutableStateOf<AiPurifyRuleUi?>(null)
     private var selectedRules by mutableStateOf<Set<String>>(emptySet())
+    private var hasRecent by mutableStateOf(false)
     private var lastRange: IntRange? = null
     private var job: Job? = null
     private var dialog: ComponentDialog? = null
@@ -62,7 +64,14 @@ internal class ReaderAiPurifySession(
 
     fun open() {
         if (!canContinue()) return
-        if (chapter) showDialog() else start(null)
+        if (chapter) {
+            showDialog()
+            activity.lifecycleScope.launch {
+                hasRecent = withContext(IO) {
+                    runCatching { AiPurifyStore.latest(bookUrl) }.getOrNull() != null
+                }
+            }
+        } else start(null)
     }
 
     fun cancel() {
@@ -87,7 +96,7 @@ internal class ReaderAiPurifySession(
 
     private fun start(range: IntRange?) {
         if (job?.isActive == true || !canContinue()) return
-        val background = if (chapter) AiConfig.purifyChapterAutoApply else AiConfig.purifyAutoApply
+        val background = !AiConfig.purifyPreviewBeforeApply
         lastRange = range
         details = false
         activeRule = null
@@ -118,13 +127,10 @@ internal class ReaderAiPurifySession(
                 }
                 ensureActive()
                 if (!canContinue()) return@launch
-                if (result.skippedChapters > 0) {
-                    activity.toastOnUi(activity.getString(R.string.ai_purify_drawer_skipped, result.skippedChapters))
-                }
                 when {
-                    result.autoApply -> applyResult(result, result.ruleKeys, background)
+                    background && result.ruleCount > 0 -> applyResult(result, result.ruleKeys, background)
                     background && result.ruleCount == 0 -> {
-                        activity.toastOnUi(R.string.ai_purify_drawer_no_changes)
+                        activity.toastOnUi(result.chapterFailureMessage ?: activity.getString(R.string.ai_purify_drawer_no_changes))
                         cancel()
                     }
                     else -> {
@@ -134,11 +140,6 @@ internal class ReaderAiPurifySession(
                             elapsedMs = SystemClock.elapsedRealtime() - initial.startedAtMs,
                             result = result,
                         )
-                        if (background) {
-                            activity.lifecycle.withResumed {
-                                if (canContinue()) showDialog()
-                            }
-                        }
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -152,7 +153,7 @@ internal class ReaderAiPurifySession(
                 } else {
                     run = run?.copy(
                         elapsedMs = SystemClock.elapsedRealtime() - initial.startedAtMs,
-                        error = error.localizedMessage ?: error.toString(),
+                        error = error.generationFailureMessage(activity),
                     )
                 }
             }
@@ -207,10 +208,7 @@ internal class ReaderAiPurifySession(
     }
 
     private fun toastFailure(error: Exception) {
-        activity.toastOnUi(
-            error.localizedMessage?.takeIf(String::isNotBlank)
-                ?: activity.getString(R.string.ai_purify_drawer_failed),
-        )
+        activity.toastOnUi(error.generationFailureMessage(activity))
     }
 
     private fun dismissDialog() {
@@ -241,7 +239,10 @@ internal class ReaderAiPurifySession(
             if (current == null) {
                 options?.let {
                     scopeState.SaveableStateProvider("range") {
-                        AiPurifyRangeDrawer(it, onStart = ::start, onClose = ::close)
+                        AiPurifyRangeDrawer(
+                            it, onStart = ::start, onClose = ::close,
+                            onRecent = if (hasRecent) { { cancel(); onRecent() } } else null,
+                        )
                     }
                 }
             } else {
@@ -252,7 +253,7 @@ internal class ReaderAiPurifySession(
                     val result = current.result
                     val paragraph = result?.paragraph
                     when {
-                        details -> AiPurifyDetailsDrawer(current, matchBookSource, onBack = ::back, onRetry = ::retry)
+                        details -> AiPurifyDetailsDrawer(current, onBack = ::back, onRetry = ::retry)
                         rule != null -> AiPurifyRuleDetailsDrawer(rule, onBack = ::back)
                         result == null || result.ruleCount == 0 -> AiPurifyProgressDrawer(
                             current, onClose = ::close, onDetails = { details = true }, onRetry = ::retry,
@@ -279,6 +280,35 @@ internal class ReaderAiPurifySession(
         dialog = shown
         activity.bottomDialog++
     }
+}
+
+internal fun ReadBookActivity.showAiPurifyCompleted(rules: List<AiPurifyRuleUi>, onUndo: () -> Unit) {
+    var activeRule by mutableStateOf<AiPurifyRuleUi?>(null)
+    lateinit var shown: ComponentDialog
+    fun back() {
+        if (activeRule != null) activeRule = null else shown.dismiss()
+    }
+    shown = showReadComposeDialog(
+        context = this, marginDp = 0, bottomAligned = true,
+        onDismiss = { bottomDialog = (bottomDialog - 1).coerceAtLeast(0) },
+    ) {
+        BackHandler(onBack = ::back)
+        val detail = activeRule
+        if (detail != null) {
+            AiPurifyRuleDetailsDrawer(detail, onBack = ::back)
+        } else {
+            AiPurifyCompletedDrawer(
+                rules = rules,
+                onClose = ::back,
+                onRule = { activeRule = it },
+                onUndo = {
+                    shown.dismiss()
+                    onUndo()
+                },
+            )
+        }
+    }
+    bottomDialog++
 }
 
 private fun configuredPurifyModel(): String? {

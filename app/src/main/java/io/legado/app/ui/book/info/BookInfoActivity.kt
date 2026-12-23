@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.ViewGroup
+import io.legado.app.ui.design.components.compose.NgActionMenuHostBinding
 import io.legado.app.ui.widget.text.ScrollTextView
 import android.view.textclassifier.TextClassifier
 import android.webkit.WebResourceRequest
@@ -28,8 +29,8 @@ import androidx.lifecycle.lifecycleScope
 import com.bumptech.glide.Glide
 import com.bumptech.glide.request.RequestOptions
 import io.legado.app.R
+import io.legado.app.ui.design.components.compose.showNgMessageDialog
 import io.legado.app.ui.design.theme.NgInterfaceFontMarkwonPlugin
-import io.legado.app.base.ComposeActivityBinding
 import io.legado.app.base.VMBaseActivity
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.BookType
@@ -68,7 +69,6 @@ import io.legado.app.help.webView.WebJsExtensions.Companion.nameCache
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameJava
 import io.legado.app.help.webView.WebJsExtensions.Companion.nameSource
 import io.legado.app.help.webView.WebViewPool
-import io.legado.app.lib.dialogs.alert
 import io.legado.app.model.CacheBook
 import io.legado.app.model.ReadBook
 import io.legado.app.model.SourceCallBack
@@ -138,7 +138,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class BookInfoActivity :
-    VMBaseActivity<ComposeActivityBinding, BookInfoViewModel>(toolBarTheme = Theme.Dark),
+    VMBaseActivity<NgActionMenuHostBinding, BookInfoViewModel>(toolBarTheme = Theme.Dark),
     ChangeBookSourceDialog.CallBack,
     ChangeCoverDialog.CallBack {
 
@@ -225,7 +225,7 @@ class BookInfoActivity :
     private val expandedOtherWorksKeys = linkedSetOf<String>()
     private val book get() = viewModel.getBook(false)
 
-    override val binding by viewBinding(ComposeActivityBinding::inflate)
+    override val binding by viewBinding(NgActionMenuHostBinding::inflate)
     override val viewModel by viewModels<BookInfoViewModel>()
     override val bindNgToolbarMenu: Boolean = false
     private var uiState by mutableStateOf(
@@ -302,7 +302,7 @@ class BookInfoActivity :
         binding.composeView.setViewCompositionStrategy(
             ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed,
         )
-        binding.composeView.setContent {
+        binding.setContent {
             NgAppTheme {
                 BookInfoScreen(
                     state = uiState,
@@ -575,10 +575,12 @@ class BookInfoActivity :
     private fun uploadBookFromMenu() {
         viewModel.getBook()?.let { current ->
             current.getRemoteUrl()?.let {
-                alert(R.string.draw, R.string.sure_upload) {
-                    okButton { upLoadBook(current) }
-                    cancelButton()
-                }
+                showNgMessageDialog(
+                    title = getString(R.string.draw),
+                    message = getString(R.string.sure_upload),
+                    onConfirm = { upLoadBook(current) },
+                    cancelText = getString(android.R.string.cancel),
+                )
             } ?: upLoadBook(current)
         }
     }
@@ -662,7 +664,7 @@ class BookInfoActivity :
                 book.lastCheckTime = System.currentTimeMillis()
                 viewModel.saveBook(book)
                 WebDavBookLocation.fromBook(book)?.let { uploaded ->
-                    binding.root.longSnackbar(getString(R.string.export_upload_success),
+                    binding.composeView.longSnackbar(getString(R.string.export_upload_success),
                         getString(R.string.webdav_view_cloud)) { RemoteBookActivity.open(this@BookInfoActivity, uploaded) }
                 }
             } catch (e: CancellationException) {
@@ -860,6 +862,7 @@ class BookInfoActivity :
                 BookInfoCharacterUiItem(
                     id = character.id,
                     name = character.name,
+                    gender = character.gender,
                     roleTag = character.roleTag,
                     intro = character.displayIntro(),
                     portraitUri = character.portraitUri,
@@ -885,7 +888,7 @@ class BookInfoActivity :
     }
 
     private fun characterSilhouetteStyle(book: Book): BookCharacterSilhouetteStyle =
-        BookCharacterSilhouetteSettings.get(this)
+        BookCharacterSilhouetteSettings.get(this, BookCharacterProfile.workKey(book.name, book.author))
             .resolve(book.automaticCharacterSilhouetteStyle())
 
     private fun openCharacterActivity(book: Book, workKey: String) {
@@ -917,7 +920,7 @@ class BookInfoActivity :
                     }
 
                     else -> {
-                        binding.root.longSnackbar(R.string.jump_to_another_app, R.string.confirm) {
+                        binding.composeView.longSnackbar(R.string.jump_to_another_app, R.string.confirm) {
                             openUrl(uri)
                         }
                         true
@@ -1424,9 +1427,9 @@ class BookInfoActivity :
                 if (!it.isStop()) {
                     CacheBook.remove(this, book.bookUrl)
                 } else {
-                    CacheBook.start(this, book, 0, end)
+                    CacheBook.startManual(this, book, 0, end)
                 }
-            } ?: CacheBook.start(this, book, 0, end)
+            } ?: CacheBook.startManual(this, book, 0, end)
         }
         if (!viewModel.inBookshelf) {
             viewModel.saveBook(book) {

@@ -2,13 +2,10 @@ package io.legado.app.ui.config
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,12 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -77,6 +73,8 @@ import io.legado.app.help.ai.selectableEffortLevels
 import io.legado.app.help.ai.sharedModelEfforts
 import io.legado.app.ui.design.components.NgStatusTagStyle
 import io.legado.app.ui.design.components.NgStatusTagVariant
+import io.legado.app.ui.design.components.compose.NgCircularSelectionIndicator
+import io.legado.app.ui.design.components.compose.NgContentTypography
 import io.legado.app.ui.design.components.compose.NgFormActionButton
 import io.legado.app.ui.design.components.compose.NgFormActionButtonAppearance
 import io.legado.app.ui.design.components.compose.NgFormField
@@ -146,7 +144,10 @@ internal fun AiModelEditSheet(
         },
     )
     val registry = remember(model) { model.registryCapabilityDefaults() }
-    val draftModel = remember(draft) { modelForDraft(draft) }
+    val draftModel = remember(provider, model, draft) {
+        val edited = modelForDraft(draft)
+        if (draft.type == AiModelType.IMAGE) provider.effectiveModelCapabilities(edited) else edited
+    }
     val nativeWeb = remember(provider, draftModel) { provider.deepSeekWebRoute(draftModel) }
     val efforts = remember(provider, draftModel) { provider.modelReasoning(draftModel).efforts }
     val detected = remember(provider, info, registry, model) {
@@ -198,7 +199,13 @@ internal fun AiModelEditSheet(
                 .padding(top = 2.dp, bottom = 8.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            AiModelIntro(draftModel, info, provider.iconRes(), AiProviderHelpDocuments.modelPage(provider))
+            AiModelIntro(
+                model = draftModel,
+                info = info,
+                contextWindow = referenceSettings.referenceContextWindow(info),
+                providerIcon = provider.iconRes(),
+                officialPage = AiProviderHelpDocuments.modelPage(provider),
+            )
 
             NgFormPanel {
                 NgFormPanelSectionTitle(stringResource(R.string.ai_model_name_and_type))
@@ -382,6 +389,13 @@ internal fun AiModelEditSheet(
                         )
                     }
                 }
+            } else if (draft.type == AiModelType.IMAGE) {
+                NgFormPanel {
+                    NgFormPanelSectionTitle(stringResource(R.string.ai_model_abilities))
+                    ImageModelModalityRow(R.string.ai_model_capability_input, draftModel.safeInputModalities())
+                    NgFormGroupDivider()
+                    ImageModelModalityRow(R.string.ai_model_capability_output, draftModel.safeOutputModalities())
+                }
             } else {
                 NgFormPanel {
                     Text(
@@ -424,11 +438,16 @@ internal fun AiModelEditSheet(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AiModelIntro(model: AiModel, info: AiModelInfo, providerIcon: Int, officialPage: String?) {
+private fun AiModelIntro(
+    model: AiModel,
+    info: AiModelInfo,
+    contextWindow: Int?,
+    providerIcon: Int,
+    officialPage: String?,
+) {
     val context = LocalContext.current
-    val capabilities = model.capabilityTags()
+    val tags = remember(model, info, contextWindow) { model.toAiModelTagsUiModel(info, contextWindow) }
     NgFormPanel {
         Box(Modifier.fillMaxWidth().padding(start = 14.dp, top = 11.dp, end = 10.dp, bottom = 11.dp)) {
             Row(
@@ -449,32 +468,18 @@ private fun AiModelIntro(model: AiModel, info: AiModelInfo, providerIcon: Int, o
                         text = model.safeDisplayName().ifBlank { info.name?.value ?: model.displayName() },
                         modifier = Modifier.fillMaxWidth().padding(end = if (officialPage != null) 24.dp else 0.dp),
                         color = Color(NgTheme.colors.onSurface),
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = NgContentTypography.cardName,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
+                    AiModelTags(tags) { modifier ->
                         NgStatusTag(
                             text = model.safeId(),
                             variant = NgStatusTagVariant.INFO,
-                            modifier = Modifier.align(Alignment.CenterVertically),
+                            modifier = modifier,
                             style = NgStatusTagStyle.COMPACT,
                             wrapText = true,
                         )
-                        if (capabilities.isNotEmpty()) {
-                            // Measure the badges as a group so they move to the next line together.
-                            FlowRow(
-                                modifier = Modifier.align(Alignment.CenterVertically),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                capabilities.forEach { AiModelCapabilityIcon(it) }
-                            }
-                        }
                     }
                 }
             }
@@ -497,6 +502,19 @@ private fun AiModelIntro(model: AiModel, info: AiModelInfo, providerIcon: Int, o
             }
         }
     }
+}
+
+@Composable
+private fun ImageModelModalityRow(@StringRes title: Int, modalities: List<AiModelModality>) {
+    val separator = stringResource(R.string.ai_model_modality_separator)
+    NgFormInlineTextRow(
+        title = stringResource(title),
+        value = modalities.map { modalityLabel(it) }.joinToString(separator),
+        onValueChange = {},
+        placeholder = stringResource(R.string.ai_model_specification_unknown),
+        readOnly = true,
+        variant = NgFormInlineTextRowVariant.WRAPPING_VALUE,
+    )
 }
 
 @Composable
@@ -578,14 +596,12 @@ private fun ModelCapabilityCheckbox(
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier.size(14.dp).border(1.dp, color, RoundedCornerShape(3.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) {
-                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(12.dp), tint = color)
-            }
-        }
+        NgCircularSelectionIndicator(
+            state = ToggleableState(checked),
+            modifier = Modifier.size(14.dp),
+            enabled = enabled,
+            diameter = 14.dp,
+        )
         Text(
             text = label,
             color = color,

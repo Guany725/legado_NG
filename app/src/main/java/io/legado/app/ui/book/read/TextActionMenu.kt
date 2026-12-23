@@ -22,7 +22,6 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.widget.PopupWindow
 import androidx.activity.ComponentActivity
-import androidx.annotation.DrawableRes
 import androidx.annotation.RequiresApi
 import androidx.appcompat.view.SupportMenuInflater
 import androidx.appcompat.view.menu.MenuBuilder
@@ -33,11 +32,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import io.legado.app.ui.design.components.compose.fitNgMenuWidth
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
@@ -93,6 +94,7 @@ class TextActionMenu(private val context: ComponentActivity, private val callBac
     private val actionOrderState = mutableStateOf(TextSelectionActionOrder.load())
     private val disabledActionKeysState = mutableStateOf(TextSelectionActionOrder.disabledKeys())
     private val showActionTextState = mutableStateOf(TextSelectionActionOrder.showText())
+    private val colorModeState = mutableStateOf(TextSelectionActionOrder.colorMode())
     private val currentPageState = mutableIntStateOf(0)
     private val moreMenuVisibleState = mutableStateOf(false)
     private val textHighlightState = mutableStateOf<Bookmark?>(null)
@@ -155,10 +157,11 @@ class TextActionMenu(private val context: ComponentActivity, private val callBac
     }
     private val actions: List<TextSelectionAction> by lazy {
         menuItems.map { item ->
+            val builtIn = TextSelectionBuiltInAction.entries.firstOrNull { it.menuId == item.itemId }
             TextSelectionAction(
                 title = item.title.toString(),
-                iconRes = menuIcon(item.itemId),
-                iconBitmap = item.icon?.let { drawable ->
+                iconRes = builtIn?.iconRes ?: R.drawable.ic_ai_capability_text,
+                iconBitmap = item.icon?.takeIf { builtIn == null }?.let { drawable ->
                     val iconSize = 24.dpToPx()
                     runCatching {
                         drawable.toBitmap(iconSize, iconSize).asImageBitmap()
@@ -175,7 +178,9 @@ class TextActionMenu(private val context: ComponentActivity, private val callBac
             return actionOrderState.value.filterNot { it.key in disabledActionKeysState.value }.mapNotNull { builtIn ->
                 builtIns[builtIn.menuId]?.let { (item, action) ->
                     val highlight = textHighlightState.value
-                    if (item.itemId == R.id.menu_bookmark && highlight != null) {
+                    if (item.itemId == R.id.menu_scene_illustration && highlight != null) {
+                        null
+                    } else if (item.itemId == R.id.menu_bookmark && highlight != null) {
                         action.copy(
                             title = context.getString(R.string.delete_highlight),
                             iconRes = R.drawable.ic_book_info_delete,
@@ -186,7 +191,7 @@ class TextActionMenu(private val context: ComponentActivity, private val callBac
                         item.itemId == R.id.menu_character_card &&
                         selectionCharacterState.value != null
                     ) {
-                        action.copy(title = context.getString(R.string.view_character_card))
+                        action.copy(title = context.getString(R.string.text_selection_view_character))
                     } else action
                 }
             }
@@ -214,12 +219,14 @@ class TextActionMenu(private val context: ComponentActivity, private val callBac
                     ) {
                         TextHighlightNotePreview(
                             note = textHighlight.content,
+                            colorMode = colorModeState.value,
                             onSettings = ::showTextHighlightToolbar,
                         )
                     } else {
                         TextSelectionToolbar(
                             primaryActions = primaryActions,
                             showText = showActionTextState.value,
+                            colorMode = colorModeState.value,
                             currentPage = currentPageState.intValue,
                             onPageChange = {
                                 currentPageState.intValue = it
@@ -333,6 +340,7 @@ class TextActionMenu(private val context: ComponentActivity, private val callBac
         actionOrderState.value = TextSelectionActionOrder.load()
         disabledActionKeysState.value = TextSelectionActionOrder.disabledKeys()
         showActionTextState.value = TextSelectionActionOrder.showText()
+        colorModeState.value = TextSelectionActionOrder.colorMode()
         themeSnapshotState.value = ReadDrawerStyle.themeSnapshot(context)
         currentPageState.intValue = 0
         dismissMoreMenu()
@@ -738,13 +746,14 @@ class TextActionMenu(private val context: ComponentActivity, private val callBac
             setNoteEditorVisible(false)
         }
         val parentView = popupParentView ?: return
-        if (moreActions.isEmpty() || !isShowing) return
+        val menuActions = moreActions
+        if (menuActions.isEmpty() || !isShowing) return
 
         dismissMoreMenu()
         moreMenuVisibleState.value = true
 
         val gap = TEXT_SELECTION_MORE_PANEL_GAP_DP.dpToPx()
-        val desiredHeight = textSelectionMoreMenuHeightDp(moreActions.size).dpToPx()
+        val desiredHeight = textSelectionMoreMenuHeightDp(menuActions.size).dpToPx()
         val availableAbove = (toolbarY - gap - menuSafeTop).coerceAtLeast(0)
         val availableBelow = (
             menuSafeBottom - toolbarY - toolbarHeight - gap
@@ -753,8 +762,14 @@ class TextActionMenu(private val context: ComponentActivity, private val callBac
         val availableHeight = if (placeAbove) availableAbove else availableBelow
         val panelHeight = desiredHeight.coerceAtMost(availableHeight).coerceAtLeast(1)
         val safeWidth = (menuSafeRight - menuSafeLeft).coerceAtLeast(1)
-        val panelWidth = TEXT_SELECTION_MORE_PANEL_WIDTH_DP.dpToPx()
-            .coerceAtMost(safeWidth)
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = NgThemeRuntimeAssets.appTypeface(context)
+            textSize = spToPx(14)
+        }
+        val density = context.resources.displayMetrics.density
+        val longest = menuActions.maxOf { paint.measureText(it.title) }
+        val widthDp = fitNgMenuWidth((longest / density + 54f).dp, 96.dp, 240.dp)
+        val panelWidth = (widthDp.value * density).roundToInt().coerceAtMost(safeWidth)
         val maxX = (menuSafeRight - panelWidth).coerceAtLeast(menuSafeLeft)
         val panelX = (toolbarX + toolbarWidth - panelWidth)
             .coerceIn(menuSafeLeft, maxX)
@@ -775,6 +790,7 @@ class TextActionMenu(private val context: ComponentActivity, private val callBac
                 ) {
                     TextSelectionMoreMenu(
                         actions = moreActions,
+                        colorMode = colorModeState.value,
                         onLongClick = ::toggleSelectionReadMode,
                     )
                 }
@@ -823,22 +839,6 @@ class TextActionMenu(private val context: ComponentActivity, private val callBac
             AppConfig.contentSelectSpeakMod = 0
             context.toastOnUi("切换为朗读选择内容")
         }
-    }
-
-    @DrawableRes
-    private fun menuIcon(itemId: Int): Int = when (itemId) {
-        R.id.menu_replace -> R.drawable.ic_cfg_replace
-        R.id.menu_ai_purify -> R.drawable.ic_text_selection_ai_purify
-        R.id.menu_copy -> R.drawable.ic_text_selection_copy
-        R.id.menu_bookmark -> R.drawable.ic_text_selection_highlight
-        R.id.menu_aloud -> R.drawable.ic_read_aloud
-        R.id.menu_character_card -> R.drawable.ic_bookshelf_action_user
-        R.id.menu_dict -> R.drawable.ic_translate
-        R.id.menu_search_content -> R.drawable.ic_search
-        R.id.menu_browser -> R.drawable.ic_web_outline
-        R.id.menu_share_str -> R.drawable.ic_share
-        R.id.menu_edit_content -> R.drawable.ic_edit
-        else -> R.drawable.ic_ai_capability_text
     }
 
     private fun onMenuItemSelected(item: MenuItemImpl) {

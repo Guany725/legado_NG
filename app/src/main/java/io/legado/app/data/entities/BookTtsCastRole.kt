@@ -82,10 +82,13 @@ data class BookTtsCastRole(
     var createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(defaultValue = "0")
     @SerializedName("updatedAt")
-    var updatedAt: Long = System.currentTimeMillis()
+    var updatedAt: Long = System.currentTimeMillis(),
+    @SerializedName("ageBand")
+    var ageBand: String? = null,
 ) {
     object Source {
         const val AI_STORYBOARD = "ai_storyboard"
+        const val CHARACTER_POOL = "character_pool"
     }
 
     object IdentityState {

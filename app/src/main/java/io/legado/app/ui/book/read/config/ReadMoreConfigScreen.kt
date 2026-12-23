@@ -26,8 +26,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -66,7 +64,6 @@ import io.legado.app.help.config.PageKeyBindings
 import io.legado.app.help.config.ReadBottomTool
 import io.legado.app.help.config.ReadBottomToolbarSettings
 import io.legado.app.ui.book.read.readFloatingGlassStyle
-import io.legado.app.ui.config.NgThemeSheetActionButton
 import io.legado.app.ui.design.components.compose.NgDrawerDragHandle
 import io.legado.app.ui.design.components.compose.NgDrawerDragHandleVariant
 import io.legado.app.ui.design.components.compose.NgGlassSurface
@@ -94,6 +91,7 @@ internal object ReadMoreConfigKeys {
 internal data class ReadMoreConfigOption(
     val value: String,
     val label: String,
+    @param:DrawableRes val iconRes: Int = 0,
 )
 
 internal data class ReadMoreConfigUiState(
@@ -244,10 +242,33 @@ internal fun ReadBottomToolbarConfigScreen(
 }
 
 @Composable
+internal fun ReadBottomToolbarReplacementScreen(
+    tools: List<ReadBottomTool>,
+    onReplace: (ReadBottomTool) -> Unit,
+    onBack: () -> Unit,
+) {
+    ReadSettingsDrawer(title = stringResource(R.string.read_bottom_replace_tool), onBack = onBack) {
+        NgFormPanel {
+            tools.forEachIndexed { index, tool ->
+                if (index != 0) NgFormGroupDivider()
+                MoreConfigRow {
+                    EditorNavigationRow(
+                        title = stringResource(tool.titleRes),
+                        color = Color(NgTheme.colors.onSurface),
+                        leadingIconRes = tool.iconRes,
+                        onClick = { onReplace(tool) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ReadSettingsDrawer(
     title: String,
     onBack: (() -> Unit)? = null,
-    maxHeight: Dp = LocalConfiguration.current.screenHeightDp.dp,
+    maxHeight: Dp = Dp.Infinity,
     scrollContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -284,18 +305,10 @@ internal fun ReadSettingsDrawer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    NgThemeSheetActionButton(
+                    ReadSettingsBackButton(
                         onClick = onBack,
-                        contentDescription = stringResource(R.string.back),
                         modifier = Modifier.align(Alignment.CenterStart),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                            tint = color,
-                        )
-                    }
+                    )
                 }
             }
             val scrollModifier = if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier
@@ -369,109 +382,92 @@ internal fun ReadPageTurningScreen(
 ) {
     val contentColor = Color(NgTheme.colors.onSurface)
     val accentColor = Color(NgTheme.colors.primary)
-    val maxHeight = LocalConfiguration.current.screenHeightDp.dp
-    NgGlassSurface(
-        modifier = Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(max = maxHeight),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        style = readFloatingGlassStyle(),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp)) {
-            NgLongDrawerHeader(
-                title = stringResource(R.string.read_settings_tab_page),
-                centerTitle = true,
-                titleFontWeight = FontWeight.Normal,
+    ReadSettingsDrawer(title = stringResource(R.string.read_settings_tab_page)) {
+        NgFormGroup(stringResource(R.string.page_anim)) {
+            ReadStyleDock(
+                labels = listOf(
+                    stringResource(R.string.page_anim_cover),
+                    stringResource(R.string.page_anim_slide),
+                    stringResource(R.string.page_anim_simulation),
+                    stringResource(R.string.page_anim_scroll),
+                    stringResource(R.string.page_anim_none),
+                ),
+                selectedIndex = state.pageAnim,
+                contentColor = contentColor,
+                selectedContainerColor = accentColor,
+                selectedContentColor = Color(NgTheme.colors.onPrimary),
+                onSelected = actions.onPageAnimChanged,
+                height = 42.dp,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(1.dp),
             )
-            Column(
-                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
-            ) {
-                NgFormGroup(stringResource(R.string.page_anim)) {
-                    ReadStyleDock(
-                        labels = listOf(
-                            stringResource(R.string.page_anim_cover),
-                            stringResource(R.string.page_anim_slide),
-                            stringResource(R.string.page_anim_simulation),
-                            stringResource(R.string.page_anim_scroll),
-                            stringResource(R.string.page_anim_none),
-                        ),
-                        selectedIndex = state.pageAnim,
-                        contentColor = contentColor,
-                        selectedContainerColor = accentColor,
-                        selectedContentColor = Color(NgTheme.colors.onPrimary),
-                        onSelected = actions.onPageAnimChanged,
-                        height = 42.dp,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(1.dp),
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                NgFormGroup(stringResource(R.string.read_page_section_layout)) {
-                    PageTurningRow {
-                        val options = state.options(PreferKey.doublePageHorizontal)
-                        ChoiceSettingRow(
-                            title = stringResource(R.string.double_page_horizontal),
-                            selectedValue = state.value(PreferKey.doublePageHorizontal),
-                            options = options,
-                            onSelected = { actions.onValueChanged(PreferKey.doublePageHorizontal, it) },
-                            preferPopupBelow = true,
-                            menuWidth = pageLayoutMenuWidth(options),
-                            scrollablePopup = true,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                NgFormGroup(stringResource(R.string.read_page_section_keys)) {
-                    PageTurningRow {
-                        SwitchSettingRow(
-                            title = stringResource(R.string.volume_key_page),
-                            checked = state.boolean(PreferKey.volumeKeyPage),
-                            onCheckedChange = { actions.onBooleanChanged(PreferKey.volumeKeyPage, it) },
-                        )
-                    }
-                    NgFormGroupDivider()
-                    PageTurningRow {
-                        SwitchSettingRow(
-                            title = stringResource(R.string.key_page_on_long_press),
-                            summary = stringResource(R.string.key_page_on_long_press_summary),
-                            checked = state.boolean(PreferKey.keyPageOnLongPress),
-                            onCheckedChange = { actions.onBooleanChanged(PreferKey.keyPageOnLongPress, it) },
-                        )
-                    }
-                    NgFormGroupDivider()
-                    ReadPageKeyExpandableSetting(
-                        bindings = PageKeyBindings(
-                            previous = state.value(PreferKey.prevKeys),
-                            next = state.value(PreferKey.nextKeys),
-                        ),
-                        capture = actions.pageKeyCapture,
-                        onBindingsChanged = { actions.onPageKeysChanged(it.previous, it.next) },
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                NgFormGroup(stringResource(R.string.read_page_section_touch)) {
-                    ReadThresholdExpandableSetting(
-                        title = stringResource(R.string.page_touch_slop_title),
-                        value = state.thresholdValue(PreferKey.pageTouchSlop),
-                        maxValue = PAGE_TOUCH_SLOP_MAX,
-                        systemDefaultAtZero = true,
-                        onValueChanged = { actions.onThresholdChanged(PreferKey.pageTouchSlop, it) },
-                    )
-                    NgFormGroupDivider()
-                    ReadThresholdExpandableSetting(
-                        title = stringResource(R.string.page_touch_click_title),
-                        value = state.thresholdValue(PreferKey.pageTouchClick),
-                        maxValue = PAGE_TOUCH_CLICK_MAX,
-                        systemDefaultAtZero = false,
-                        onValueChanged = { actions.onThresholdChanged(PreferKey.pageTouchClick, it) },
-                    )
-                    NgFormGroupDivider()
-                    PageTurningRow {
-                        ActionSettingRow(
-                            title = stringResource(R.string.click_regional_config),
-                            onClick = { actions.onAction(ReadMoreConfigKeys.CLICK_REGIONAL_CONFIG) },
-                        )
-                    }
-                }
+        }
+        Spacer(Modifier.height(8.dp))
+        NgFormGroup(stringResource(R.string.read_page_section_layout)) {
+            PageTurningRow {
+                val options = state.options(PreferKey.doublePageHorizontal)
+                ChoiceSettingRow(
+                    title = stringResource(R.string.double_page_horizontal),
+                    selectedValue = state.value(PreferKey.doublePageHorizontal),
+                    options = options,
+                    onSelected = { actions.onValueChanged(PreferKey.doublePageHorizontal, it) },
+                    preferPopupBelow = true,
+                    menuWidth = pageLayoutMenuWidth(options),
+                    scrollablePopup = true,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        NgFormGroup(stringResource(R.string.read_page_section_keys)) {
+            PageTurningRow {
+                SwitchSettingRow(
+                    title = stringResource(R.string.volume_key_page),
+                    checked = state.boolean(PreferKey.volumeKeyPage),
+                    onCheckedChange = { actions.onBooleanChanged(PreferKey.volumeKeyPage, it) },
+                )
+            }
+            NgFormGroupDivider()
+            PageTurningRow {
+                SwitchSettingRow(
+                    title = stringResource(R.string.key_page_on_long_press),
+                    summary = stringResource(R.string.key_page_on_long_press_summary),
+                    checked = state.boolean(PreferKey.keyPageOnLongPress),
+                    onCheckedChange = { actions.onBooleanChanged(PreferKey.keyPageOnLongPress, it) },
+                )
+            }
+            NgFormGroupDivider()
+            ReadPageKeyExpandableSetting(
+                bindings = PageKeyBindings(
+                    previous = state.value(PreferKey.prevKeys),
+                    next = state.value(PreferKey.nextKeys),
+                ),
+                capture = actions.pageKeyCapture,
+                onBindingsChanged = { actions.onPageKeysChanged(it.previous, it.next) },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        NgFormGroup(stringResource(R.string.read_page_section_touch)) {
+            ReadThresholdExpandableSetting(
+                title = stringResource(R.string.page_touch_slop_title),
+                value = state.thresholdValue(PreferKey.pageTouchSlop),
+                maxValue = PAGE_TOUCH_SLOP_MAX,
+                systemDefaultAtZero = true,
+                onValueChanged = { actions.onThresholdChanged(PreferKey.pageTouchSlop, it) },
+            )
+            NgFormGroupDivider()
+            ReadThresholdExpandableSetting(
+                title = stringResource(R.string.page_touch_click_title),
+                value = state.thresholdValue(PreferKey.pageTouchClick),
+                maxValue = PAGE_TOUCH_CLICK_MAX,
+                systemDefaultAtZero = false,
+                onValueChanged = { actions.onThresholdChanged(PreferKey.pageTouchClick, it) },
+            )
+            NgFormGroupDivider()
+            PageTurningRow {
+                ActionSettingRow(
+                    title = stringResource(R.string.click_regional_config),
+                    onClick = { actions.onAction(ReadMoreConfigKeys.CLICK_REGIONAL_CONFIG) },
+                )
             }
         }
     }
@@ -617,6 +613,8 @@ private fun MoreConfigRow(content: @Composable () -> Unit) {
     Box(Modifier.padding(horizontal = 14.dp)) { content() }
 }
 
+internal enum class SwitchSettingRowVariant { DEFAULT, NAVIGATION_GROUP }
+
 @Composable
 internal fun SwitchSettingRow(
     title: String,
@@ -627,19 +625,29 @@ internal fun SwitchSettingRow(
     summary: String? = null,
     @DrawableRes leadingIconRes: Int? = null,
     titleFontSize: TextUnit = ReadSettingTextSize.switchLabel,
+    variant: SwitchSettingRowVariant = SwitchSettingRowVariant.DEFAULT,
 ) {
     val contentColor = Color(NgTheme.colors.onSurface)
+    val navigationGroup = variant == SwitchSettingRowVariant.NAVIGATION_GROUP
+    val labelSize = if (navigationGroup) ReadSettingTextSize.navigationLabel else titleFontSize
+    val minHeight = when {
+        !summary.isNullOrBlank() -> 64.dp
+        navigationGroup -> 52.dp
+        else -> 48.dp
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (summary.isNullOrBlank()) 48.dp else 64.dp)
+            .heightIn(min = minHeight)
             .alpha(if (enabled) 1f else 0.45f)
             .clickable(enabled = enabled, role = Role.Switch) {
                 onCheckedChange(!checked)
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (leadingIconRes != null) {
+        if (leadingIconRes != null && navigationGroup) {
+            AppearanceSettingIcon(leadingIconRes)
+        } else if (leadingIconRes != null) {
             Icon(
                 painterResource(leadingIconRes),
                 contentDescription = null,
@@ -653,7 +661,7 @@ internal fun SwitchSettingRow(
                 text = title,
                 modifier = Modifier.weight(1f),
                 color = contentColor,
-                fontSize = titleFontSize,
+                fontSize = labelSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -665,7 +673,7 @@ internal fun SwitchSettingRow(
                 Text(
                     text = title,
                     color = contentColor,
-                    fontSize = titleFontSize,
+                    fontSize = labelSize,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

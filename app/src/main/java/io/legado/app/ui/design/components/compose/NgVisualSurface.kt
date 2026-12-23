@@ -331,18 +331,7 @@ fun NgVisualSurface(
         liquidSpecOverride ?: NgLiquidGlassDefaults.spec(role, usesSoftGradient)
     }
     val liquidStyle = remember(style, spec) {
-        style.copy(
-            containerTop = style.containerTop.scaleAlpha(spec.surfaceAlphaScale),
-            containerBottom = style.containerBottom.scaleAlpha(spec.surfaceAlphaScale),
-            accentGlow = style.accentGlow.scaleAlpha(spec.accentAlphaScale),
-            borderColor = Color.Transparent,
-            edgeHighlight = style.edgeHighlight.scaleAlpha(spec.highlightAlphaScale),
-            surfaceGloss = style.surfaceGloss.scaleAlpha(spec.surfaceGlossAlphaScale),
-            depthEdge = style.depthEdge.scaleAlpha(spec.depthEdgeAlphaScale),
-            shadowElevation = 0.dp,
-            borderWidth = 0.dp,
-            highlightWidth = spec.highlightWidth,
-        )
+        resolveNgLiquidGlassStyle(style, spec)
     }
     if (layer != null) {
         NgLiquidGlassSurface(
@@ -447,6 +436,7 @@ private fun NgViewLiquidGlassSurface(
     val segmented = shape as? NgSegmentedGlassShape
     val contentShape = remember(shape) { segmented?.let(::NgGlassContentShape) }
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val menuHost = LocalNgActiveMenuHost.current?.takeIf { it.owner === sourceView }
     Surface(
         modifier = modifier,
         shape = if (segmented != null) RectangleShape else shape,
@@ -472,6 +462,7 @@ private fun NgViewLiquidGlassSurface(
                     ),
                 update = { view ->
                     view.renderer.sourceView = sourceView
+                    view.renderer.menuHost = menuHost
                     view.renderer.visualSystemOverride = visualSystemOverride
                     view.renderer.role = role
                     view.renderer.specOverride = spec
@@ -496,6 +487,20 @@ private fun NgViewLiquidGlassSurface(
         }
     }
 }
+
+internal fun resolveNgLiquidGlassStyle(style: NgGlassStyle, spec: NgLiquidGlassSpec): NgGlassStyle =
+    style.copy(
+        containerTop = style.containerTop.scaleAlpha(spec.surfaceAlphaScale),
+        containerBottom = style.containerBottom.scaleAlpha(spec.surfaceAlphaScale),
+        accentGlow = style.accentGlow.scaleAlpha(spec.accentAlphaScale),
+        borderColor = Color.Transparent,
+        edgeHighlight = style.edgeHighlight.scaleAlpha(spec.highlightAlphaScale),
+        surfaceGloss = style.surfaceGloss.scaleAlpha(spec.surfaceGlossAlphaScale),
+        depthEdge = style.depthEdge.scaleAlpha(spec.depthEdgeAlphaScale),
+        shadowElevation = 0.dp,
+        borderWidth = 0.dp,
+        highlightWidth = spec.highlightWidth,
+    )
 
 private fun Color.scaleAlpha(scale: Float): Color = copy(
     alpha = (alpha * scale).coerceIn(0f, 1f)

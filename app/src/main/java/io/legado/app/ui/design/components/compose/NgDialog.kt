@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
 import io.legado.app.R
+import io.legado.app.ui.design.components.NgButtonVariant
 import io.legado.app.ui.design.components.NgDialogVariant
 import io.legado.app.ui.design.theme.NgButtonTextPalette
 import io.legado.app.ui.design.theme.NgTheme
@@ -58,14 +60,14 @@ internal val LocalNgDialogContainerColor = staticCompositionLocalOf<Color?> { nu
 internal fun ngDialogSurfaceColor(): Color = if (LocalNgDialogColorMode.current == NgDialogColorMode.INHERIT_HOST) {
     (LocalNgDialogContainerColor.current ?: Color(NgTheme.colors.dialogContainer)).copy(alpha = 1f)
 } else {
-    colorResource(R.color.ng_surface_card)
+    colorResource(R.color.ng_content_card_surface)
 }
 
 @Composable
 internal fun ngDialogContentCardColor(): Color = if (LocalNgDialogColorMode.current == NgDialogColorMode.INHERIT_HOST) {
     (LocalNgDialogContainerColor.current ?: Color(NgTheme.colors.cardContainer)).copy(alpha = 1f)
 } else {
-    colorResource(R.color.ng_surface_card)
+    colorResource(R.color.ng_content_card_surface)
 }
 
 @Composable
@@ -76,7 +78,7 @@ private fun NgDialogTheme(content: @Composable () -> Unit) {
     }
     val source = NgTheme.snapshot
     val isDark = LocalConfiguration.current.isNightMode
-    val surface = colorResource(R.color.ng_surface_card).toArgb()
+    val surface = colorResource(R.color.ng_content_card_surface).toArgb()
     val snapshot = remember(source, isDark, surface) {
         resolveNgDialogTheme(source, isDark, surface)
     }
@@ -198,6 +200,60 @@ fun NgDialog(
     }
 }
 
+/** 多行编辑、带选项或文件入口的表单。沿用各自的窗口、圆角、内边距和正文。 */
+@Composable
+internal fun NgEditorDialog(
+    title: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+    variant: NgDialogVariant = NgDialogVariant.STANDARD,
+    cancelText: String = stringResource(R.string.cancel),
+    confirmText: String = stringResource(R.string.ok),
+    confirmEnabled: Boolean = true,
+    leadingAction: Pair<String, () -> Unit>? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    NgDialog(
+        title = null,
+        modifier = modifier,
+        variant = variant,
+        actions = {
+            val equalWidth = Modifier.weight(1f)
+            // 三等分时给「选择文件」留出整行文字宽度，按钮外形和触控区不变。
+            val padding = PaddingValues(horizontal = if (leadingAction == null) 12.dp else 1.dp)
+            leadingAction?.let { (text, action) ->
+                NgFormActionButton(
+                    text = text,
+                    onClick = action,
+                    modifier = equalWidth,
+                    contentPadding = padding,
+                    appearance = NgFormActionButtonAppearance.DIALOG,
+                )
+            }
+            NgFormActionButton(
+                text = cancelText,
+                onClick = onCancel,
+                modifier = equalWidth,
+                contentPadding = padding,
+                appearance = NgFormActionButtonAppearance.DIALOG,
+            )
+            NgFormActionButton(
+                text = confirmText,
+                onClick = onConfirm,
+                modifier = equalWidth,
+                contentPadding = padding,
+                enabled = confirmEnabled,
+                variant = NgButtonVariant.PRIMARY,
+            )
+        },
+    ) {
+        NgActionDialogTitle(title, maxLines = 1)
+        Spacer(Modifier.height(dialogMetrics(variant).titleSpacing))
+        content()
+    }
+}
+
 /** 提示／确认弹窗使用的纯文字操作，保留触控面积但不绘制大按钮容器。 */
 @Composable
 fun NgDialogTextActionButton(
@@ -243,54 +299,6 @@ fun NgDialogTextActionButton(
     }
 }
 
-/**
- * 顶栏承载保存操作的紧凑输入弹窗。
- *
- * 用于变量等少字段编辑，不套用宽松表单和底部操作栏。
- */
-@Composable
-fun NgCompactEditorDialog(
-    title: String,
-    modifier: Modifier = Modifier,
-    titleFontSize: TextUnit = 18.sp,
-    titleLineHeight: TextUnit = 22.sp,
-    titleFontWeight: FontWeight = FontWeight.Medium,
-    titleAction: @Composable RowScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) = NgDialogTheme {
-    NgDialogShell(
-        modifier = modifier.fillMaxWidth(),
-        color = colorResource(R.color.ng_surface_card),
-        radius = NgTheme.shapes.extraLargeDp.dp,
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .padding(start = 16.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = title,
-                    modifier = Modifier.weight(1f),
-                    color = Color(NgTheme.colors.onSurface),
-                    fontSize = titleFontSize,
-                    lineHeight = titleLineHeight,
-                    fontWeight = titleFontWeight,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                titleAction()
-            }
-            Column(
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                content = content,
-            )
-        }
-    }
-}
-
 /** 弹窗分区内的紧凑标题／当前值操作行。 */
 @Composable
 fun NgDialogValueRow(
@@ -298,12 +306,14 @@ fun NgDialogValueRow(
     value: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    density: NgFormDensity = NgFormDensity.REGULAR,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
+    val compact = density == NgFormDensity.COMPACT
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp),
+            .height(if (compact) 48.dp else 56.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -316,8 +326,9 @@ fun NgDialogValueRow(
                 text = title,
                 modifier = Modifier.weight(1f),
                 color = Color(NgTheme.colors.onSurface),
-                fontSize = 17.sp,
-                lineHeight = 21.sp,
+                fontSize = if (compact) 14.sp else 17.sp,
+                fontWeight = if (compact) FontWeight.Normal else null,
+                lineHeight = if (compact) 18.sp else 21.sp,
                 textAlign = TextAlign.Start,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -327,8 +338,9 @@ fun NgDialogValueRow(
                     text = value,
                     modifier = Modifier.padding(start = 12.dp),
                     color = Color(NgTheme.colors.onSurfaceVariant),
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
+                    fontSize = if (compact) 14.sp else 15.sp,
+                    fontWeight = if (compact) FontWeight.Normal else null,
+                    lineHeight = if (compact) 18.sp else 19.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

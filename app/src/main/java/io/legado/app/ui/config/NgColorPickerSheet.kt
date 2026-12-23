@@ -28,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.legado.app.R
 import io.legado.app.ui.design.components.NgButtonVariant
+import io.legado.app.ui.design.components.compose.NgActionDialogTitle
 import io.legado.app.ui.design.components.compose.NgBottomDrawerSurface
 import io.legado.app.ui.design.components.compose.NgDrawerContentCardStyle
 import io.legado.app.ui.design.components.compose.NgFlatActionRail
@@ -202,9 +202,11 @@ internal fun NgInlineColorPicker(
     fillAvailableHeight: Boolean = false,
     resetInContent: Boolean = false,
     compactResetAction: Boolean = false,
+    dialogTitle: Boolean = false,
     onRestoreOriginal: (() -> Unit)? = null,
     headerContentSpacing: Dp = 0.dp,
     heightLimit: Dp? = null,
+    backButton: (@Composable (onClick: () -> Unit) -> Unit)? = null,
     topContent: (@Composable () -> Unit)? = null,
 ) {
     val state = remember(title, forceOpaque) { NgColorPickerState(initialColor, forceOpaque) }
@@ -220,7 +222,14 @@ internal fun NgInlineColorPicker(
     val maxHeight = heightLimit ?: minOf(620, (LocalConfiguration.current.screenHeightDp * 0.78f).toInt()).dp
     val heightModifier = if (fillAvailableHeight) Modifier.fillMaxHeight() else Modifier.heightIn(max = maxHeight)
     Column(modifier = Modifier.fillMaxWidth().then(heightModifier)) {
-        NgColorPickerHeader(title = title, onPick = takeColor, onClose = onBack, inline = true)
+        NgColorPickerHeader(
+            title = title,
+            onPick = takeColor,
+            onClose = onBack,
+            inline = true,
+            dialogTitle = dialogTitle,
+            backButton = backButton,
+        )
         Spacer(Modifier.height(headerContentSpacing))
         Column(modifier = Modifier.weight(1f, fill = fillAvailableHeight).verticalScroll(rememberScrollState())) {
             if (topContent != null) {
@@ -289,24 +298,42 @@ internal fun NgColorPickerHeader(
     onPick: () -> Unit,
     onClose: () -> Unit,
     inline: Boolean = false,
+    dialogTitle: Boolean = false,
+    backButton: (@Composable (onClick: () -> Unit) -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     Row(
         modifier = Modifier.fillMaxWidth().height(52.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NgThemeSheetActionButton(
-            onClick = { focusManager.clearFocus(); if (inline) onClose() else onPick() },
-            contentDescription = stringResource(if (inline) R.string.back else R.string.ng_color_picker_eyedropper),
-            touchSize = 44.dp,
-        ) {
-            Icon(if (inline) Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Colorize,
-                contentDescription = null, modifier = Modifier.size(22.dp),
-                tint = Color(if (inline) NgTheme.colors.onSurface else NgTheme.colors.primary))
+        val onLeadingClick = {
+            focusManager.clearFocus()
+            if (inline) onClose() else onPick()
+        }
+        if (inline && backButton != null) {
+            backButton(onLeadingClick)
+        } else {
+            NgThemeSheetActionButton(
+                onClick = onLeadingClick,
+                contentDescription = stringResource(if (inline) R.string.back else R.string.ng_color_picker_eyedropper),
+                touchSize = 44.dp,
+            ) {
+                if (inline) {
+                    Icon(painterResource(R.drawable.ic_chevron_left_search), contentDescription = null,
+                        modifier = Modifier.size(24.dp), tint = Color(NgTheme.colors.onSurface))
+                } else {
+                    Icon(Icons.Rounded.Colorize, contentDescription = null,
+                        modifier = Modifier.size(22.dp), tint = Color(NgTheme.colors.primary))
+                }
+            }
         }
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Text(title, color = Color(NgTheme.colors.onSurface), fontSize = 18.sp,
-                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (dialogTitle) {
+                NgActionDialogTitle(title, maxLines = 1)
+            } else {
+                Text(title, color = Color(NgTheme.colors.onSurface), fontSize = 18.sp,
+                    fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         NgThemeSheetActionButton(
             onClick = { focusManager.clearFocus(); if (inline) onPick() else onClose() },

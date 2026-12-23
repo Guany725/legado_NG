@@ -7,11 +7,16 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.Upsert
 import io.legado.app.data.entities.BookCharacter
 import io.legado.app.data.entities.BookCharacterProfile
 import io.legado.app.data.entities.BookCharacterTtsBinding
 import io.legado.app.data.entities.BookTtsCastRole
 import io.legado.app.data.entities.BookTtsCastRoleContribution
+import io.legado.app.data.entities.BookTtsVoiceChapter
+import io.legado.app.data.entities.BookTtsVoiceEvent
+import io.legado.app.utils.GSON
+import io.legado.app.utils.fromJsonObject
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -32,11 +37,48 @@ interface BookCharacterDao {
     @Query("select * from bookCharacters where workKey = :workKey order by sortOrder asc, id asc")
     fun flowCharacters(workKey: String): Flow<List<BookCharacter>>
 
-    @Query("select * from bookCharacterTtsBindings where workKey = :workKey")
+    @Query("select * from bookCharacterTtsBindings where workKey = :workKey and archived = ''")
     fun getTtsBindings(workKey: String): List<BookCharacterTtsBinding>
 
-    @Query("select * from bookCharacterTtsBindings where workKey = :workKey")
+    @Query("SELECT * FROM bookCharacterTtsBindings WHERE workKey = :workKey AND archived != '' AND targetType = 'cast_role'")
+    fun previousTtsBindings(workKey: String): List<BookCharacterTtsBinding>
+
+    @Query("select * from bookCharacterTtsBindings where workKey = :workKey and archived = ''")
     fun flowTtsBindings(workKey: String): Flow<List<BookCharacterTtsBinding>>
+
+    @Query("SELECT * FROM bookTtsVoiceChapters WHERE bookUrl = :bookUrl AND chapterIndex = :index")
+    fun voiceChapter(bookUrl: String, index: Int): BookTtsVoiceChapter?
+
+    @Query("""
+        SELECT * FROM bookTtsVoiceChapters WHERE bookUrl = :bookUrl AND chapterIndex < :index
+        ORDER BY chapterIndex DESC LIMIT 1
+    """)
+    fun precedingVoiceChapter(bookUrl: String, index: Int): BookTtsVoiceChapter?
+
+    @Query("""
+        SELECT e.* FROM bookTtsVoiceEvents e
+        WHERE e.bookUrl = :bookUrl AND e.chapterIndex < :index AND e.endParagraph IS NULL AND e.chapterIndex = (
+            SELECT MAX(prev.chapterIndex) FROM bookTtsVoiceEvents prev
+            WHERE prev.bookUrl = :bookUrl AND prev.roleId = e.roleId
+            AND prev.endParagraph IS NULL AND prev.chapterIndex < :index
+        ) ORDER BY e.paragraph, e.startOffset
+    """)
+    fun precedingVoiceEvents(bookUrl: String, index: Int): List<BookTtsVoiceEvent>
+
+    @Query("SELECT * FROM bookTtsVoiceEvents WHERE bookUrl = :bookUrl AND chapterIndex = :index ORDER BY paragraph, startOffset")
+    fun voiceEvents(bookUrl: String, index: Int): List<BookTtsVoiceEvent>
+
+    @Insert
+    fun insertVoiceChapter(chapter: BookTtsVoiceChapter)
+
+    @Insert
+    fun insertVoiceEvents(events: List<BookTtsVoiceEvent>)
+
+    @Query("DELETE FROM bookTtsVoiceChapters WHERE bookUrl = :bookUrl AND chapterIndex >= :fromChapter")
+    fun invalidateVoiceChapters(bookUrl: String, fromChapter: Int)
+
+    @Query("UPDATE OR IGNORE bookTtsVoiceEvents SET roleId = :targetId WHERE roleId = :sourceId")
+    fun moveVoiceEvents(sourceId: Long, targetId: Long)
 
     @Query("select * from bookTtsCastRoles where workKey = :workKey order by occurrenceCount desc, id asc")
     fun getTtsCastRoles(workKey: String): List<BookTtsCastRole>
@@ -50,13 +92,19 @@ interface BookCharacterDao {
     @Query("select * from bookTtsCastRoles where id = :id")
     fun getTtsCastRole(id: Long): BookTtsCastRole?
 
+    @Query("select * from bookTtsCastRoles where workKey = :workKey and linkedCharacterId = :characterId order by id limit 1")
+    fun getTtsCastRoleLinkedToCharacter(workKey: String, characterId: Long): BookTtsCastRole?
+
     @Query("select * from bookCharacters where id = :id")
     fun getCharacter(id: Long): BookCharacter?
 
-    @Query("select exists(select 1 from bookCharacters where portraitUri = :uri)")
-    fun hasPortraitReference(uri: String): Boolean
+    @Query("select exists(select 1 from bookCharacters where portraitUri = :uri or avatarUri = :uri)")
+    fun hasCharacterImageReference(uri: String): Boolean
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("select portraitAlbumJson from bookCharacters where portraitAlbumJson is not null and instr(portraitAlbumJson, :uri) > 0")
+    fun albumsMentioningPortrait(uri: String): List<String>
+
+    @Upsert
     fun insertProfile(profile: BookCharacterProfile)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -74,11 +122,14 @@ interface BookCharacterDao {
     @Update
     fun updateCharacters(vararg characters: BookCharacter)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     fun upsertTtsBinding(binding: BookCharacterTtsBinding)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsertTtsCastRole(role: BookTtsCastRole): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertTtsCastRoleIfMissing(role: BookTtsCastRole): Long
 
     @Update
     fun updateTtsCastRole(role: BookTtsCastRole)
@@ -122,10 +173,16 @@ interface BookCharacterDao {
     @Delete
     fun deleteTtsCastRole(role: BookTtsCastRole)
 
-    @Query("delete from bookCharacterTtsBindings where workKey = :workKey and targetType = :targetType and targetId = :targetId and engineId = :engineId")
-    fun deleteTtsBinding(workKey: String, targetType: String, targetId: Long, engineId: String)
+    @Query("""
+        DELETE FROM bookCharacterTtsBindings WHERE workKey = :workKey AND targetType = :targetType
+        AND targetId = :targetId AND engineId = :engineId AND slot = :slot AND archived = ''
+    """)
+    fun deleteTtsBinding(
+        workKey: String, targetType: String, targetId: Long, engineId: String,
+        slot: String = BookCharacterTtsBinding.Slot.ALL
+    )
 
-    @Query("delete from bookCharacterTtsBindings where workKey = :workKey and targetType = :targetType and targetId = :targetId")
+    @Query("delete from bookCharacterTtsBindings where workKey = :workKey and targetType = :targetType and targetId = :targetId and archived = ''")
     fun deleteTtsBindings(workKey: String, targetType: String, targetId: Long)
 
     @Query("update bookTtsCastRoles set ignored = 1, updatedAt = :updatedAt where id = :roleId")
@@ -134,7 +191,7 @@ interface BookCharacterDao {
     @Query("update bookTtsCastRoles set ignored = 0, updatedAt = :updatedAt where id = :roleId")
     fun restoreTtsCastRole(roleId: Long, updatedAt: Long = System.currentTimeMillis())
 
-    @Query("delete from bookTtsCastRoles where id = :roleId and ignored = 1 and linkedCharacterId is null")
+    @Query("delete from bookTtsCastRoles where id = :roleId and ignored = 1")
     fun deleteIgnoredTtsCastRole(roleId: Long): Int
 
     @Transaction
@@ -155,7 +212,7 @@ interface BookCharacterDao {
     @Transaction
     fun permanentlyDeleteIgnoredTtsCastRole(roleId: Long): Boolean {
         val role = getTtsCastRole(roleId) ?: return false
-        if (!role.ignored || role.linkedCharacterId != null) return false
+        if (!role.ignored) return false
         deleteTtsBindings(
             role.workKey,
             BookCharacterTtsBinding.TargetType.CAST_ROLE,
@@ -165,56 +222,89 @@ interface BookCharacterDao {
     }
 
     @Transaction
-    fun mergeTtsCastRoleIntoCharacter(role: BookTtsCastRole, characterId: Long) {
-        val bindings = getTtsBindings(role.workKey)
-        bindings.filter {
-            it.targetType == BookCharacterTtsBinding.TargetType.CAST_ROLE &&
-                it.targetId == role.id
-        }.forEach { castBinding ->
-            val hasCharacterBinding = bindings.any {
-                it.targetType == BookCharacterTtsBinding.TargetType.CHARACTER &&
-                    it.targetId == characterId &&
-                    it.engineId == castBinding.engineId
-            }
-            if (!hasCharacterBinding) {
-                upsertTtsBinding(
-                    castBinding.copy(
-                        targetType = BookCharacterTtsBinding.TargetType.CHARACTER,
-                        targetId = characterId,
-                        updatedAt = System.currentTimeMillis()
+    fun addCharacterToCasting(
+        character: BookCharacter,
+        source: String = BookTtsCastRole.Source.CHARACTER_POOL
+    ): BookTtsCastRole? {
+        val card = getCharacter(character.id)?.takeIf { it.workKey == character.workKey }
+            ?: return null
+        val cardAliases = card.aliasesJson?.let { GSON.fromJsonObject<List<String>>(it).getOrNull() }.orEmpty()
+        val roles = getTtsCastRoles(card.workKey)
+        val existing = roles.firstOrNull { it.linkedCharacterId == card.id }
+            ?: roles.firstOrNull { it.name.equals(card.name, ignoreCase = true) }
+            ?: roles.filter { role ->
+                role.linkedCharacterId == null && (
+                    cardAliases.any { it.equals(role.name, ignoreCase = true) } ||
+                        GSON.fromJsonObject<List<String>>(role.aliasesJson).getOrNull().orEmpty()
+                            .any { it.equals(card.name, ignoreCase = true) }
                     )
-                )
-            }
+            }.singleOrNull()
+        if (existing != null) {
+            if (existing.linkedCharacterId != null && existing.linkedCharacterId != card.id) return null
+            val updated = existing.withCardAliases(card).copy(
+                linkedCharacterId = card.id,
+                source = if (source == BookTtsCastRole.Source.CHARACTER_POOL) source else existing.source,
+                identityState = BookTtsCastRole.IdentityState.STABLE
+            )
+            if (updated == existing) return existing
+            return updated.copy(updatedAt = System.currentTimeMillis()).also(::updateTtsCastRole)
         }
-        deleteTtsBindings(
-            role.workKey,
-            BookCharacterTtsBinding.TargetType.CAST_ROLE,
-            role.id
+        val role = BookTtsCastRole(
+            workKey = card.workKey,
+            name = card.name,
+            gender = card.gender,
+            aliasesJson = GSON.toJson(cardAliases),
+            linkedCharacterId = card.id,
+            source = source,
+            nameType = BookTtsCastRole.NameType.PROPER_NAME,
+            identityEvidence = BookTtsCastRole.Evidence.EXPLICIT,
+            genderEvidence = BookTtsCastRole.Evidence.EXPLICIT,
+            updatedAt = System.currentTimeMillis()
         )
-        deleteTtsCastRole(role)
+        val id = insertTtsCastRoleIfMissing(role)
+        return if (id > 0) role.copy(id = id) else getTtsCastRoleByName(card.workKey, card.name)
     }
 
     @Transaction
-    fun deleteCharacterWithTts(character: BookCharacter) {
-        // Old builds kept promoted cast roles as linked shadow records. Remove those
-        // records instead of unlinking them back into the temporary role pool.
-        getTtsCastRoles(character.workKey)
-            .filter { it.linkedCharacterId == character.id }
-            .forEach { role ->
-                deleteTtsBindings(
-                    role.workKey,
-                    BookCharacterTtsBinding.TargetType.CAST_ROLE,
-                    role.id
-                )
-                deleteTtsCastRole(role)
-            }
-        deleteTtsBindings(
-            character.workKey,
-            BookCharacterTtsBinding.TargetType.CHARACTER,
-            character.id
-        )
-        deleteCharacter(character)
-        updateCharacterCount(character.workKey)
+    fun linkTtsCastRoleToCharacter(role: BookTtsCastRole, characterId: Long) {
+        val card = getCharacter(characterId)?.takeIf { it.workKey == role.workKey } ?: return
+        val current = getTtsCastRole(role.id)?.takeIf { it.workKey == card.workKey } ?: return
+        val linked = getTtsCastRoleLinkedToCharacter(card.workKey, card.id)
+        if (linked != null && linked.id != current.id) return
+        updateTtsCastRole(current.withCardAliases(card).copy(
+            linkedCharacterId = card.id,
+            source = BookTtsCastRole.Source.CHARACTER_POOL,
+            identityState = BookTtsCastRole.IdentityState.STABLE,
+            updatedAt = System.currentTimeMillis()
+        ))
+    }
+
+    @Query(
+        "update bookTtsCastRoles set linkedCharacterId = null, source = 'character_pool' " +
+            "where workKey = :workKey and linkedCharacterId = :characterId"
+    )
+    fun detachTtsCastRoles(workKey: String, characterId: Long)
+
+    @Transaction
+    fun deleteCharacterCard(character: BookCharacter) {
+        val card = getCharacter(character.id)?.takeIf { it.workKey == character.workKey } ?: return
+        getTtsCastRoleLinkedToCharacter(card.workKey, card.id)?.let { role ->
+            val updated = role.withCardAliases(card)
+            if (role != updated) updateTtsCastRole(updated)
+        }
+        detachTtsCastRoles(card.workKey, card.id)
+        deleteCharacter(card)
+        updateCharacterCount(card.workKey)
+    }
+
+    private fun BookTtsCastRole.withCardAliases(card: BookCharacter): BookTtsCastRole {
+        val roleAliases = GSON.fromJsonObject<List<String>>(aliasesJson).getOrNull().orEmpty()
+        val cardAliases = card.aliasesJson?.let { GSON.fromJsonObject<List<String>>(it).getOrNull() }.orEmpty()
+        val aliases = (roleAliases + card.name + cardAliases)
+            .map(String::trim)
+            .filter { it.isNotBlank() && !it.equals(name, ignoreCase = true) }
+            .distinctBy { it.lowercase() }
+        return copy(aliasesJson = GSON.toJson(aliases))
     }
 
     @Query("delete from bookCharacterProfiles where workKey = :workKey")
